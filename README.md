@@ -19,6 +19,38 @@ MCP client and sign in. See [docs/self-hosting.md](docs/self-hosting.md).
 > **Status: early.** It works end to end and Gateweave runs it for its own account, but it is new:
 > expect changes, and read [docs/architecture.md](docs/architecture.md) before you rely on it.
 
+## Getting started
+
+Requirements: Node.js 24 (see `.node-version`; 22+ works) and pnpm 12.
+
+```sh
+pnpm install
+pnpm doctor      # checks Node, pnpm and the local setup, with fixes for anything missing
+pnpm dev:setup   # one-time: create .dev.vars and migrate the local D1 database
+pnpm dev         # http://localhost:4760
+```
+
+`pnpm dev` runs the app on http://localhost:4760 (Workers, D1 and Durable Objects local).
+
+To deploy Guard on your own Cloudflare account instead of running it locally, see
+[docs/self-hosting.md](docs/self-hosting.md).
+
+## Scripts
+
+| Command     | Purpose                                                                      |
+| ----------- | ---------------------------------------------------------------------------- |
+| `dev`       | Run the app on http://localhost:4760 (Workers, D1 and Durable Objects local) |
+| `doctor`    | Check the local toolchain and setup, with fixes for anything missing         |
+| `check`     | Biome lint and format check (`pnpm format` fixes most findings)              |
+| `format`    | Biome check with fixes applied                                               |
+| `typecheck` | Type-check every package (regenerates Wrangler and route types first)        |
+| `test`      | Run every test suite                                                         |
+| `build`     | Production build                                                             |
+| `verify`    | Everything CI runs: check, typecheck, test, build                            |
+
+Scope a command to one package with `pnpm --filter <name> <script>`, for example
+`pnpm --filter @gateweave/guard-web test`.
+
 To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as
 [SECURITY.md](SECURITY.md) describes.
 
