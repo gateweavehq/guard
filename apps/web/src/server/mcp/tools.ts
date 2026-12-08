@@ -105,7 +105,17 @@ const findingSummary = z.looseObject({
 	remediation: z
 		.string()
 		.nullable()
-		.describe("For a Cloudflare insight: what Cloudflare says to do about it."),
+		.describe("What to do about it, when Guard has text; see remediationSource."),
+	remediationSource: z
+		.enum(["cloudflare", "guard"])
+		.nullable()
+		.describe(
+			"cloudflare: Cloudflare's own text. guard: Guard's fallback because Cloudflare sent no usable prose.",
+		),
+	remediationKey: z
+		.string()
+		.nullable()
+		.describe("The dashboard translation key Cloudflare sent instead of prose, when it did."),
 	track: trackLink.nullable().describe("The Track issue it was filed as, if it was."),
 });
 
@@ -126,6 +136,8 @@ function summaryOf(found: FindingView): z.infer<typeof findingSummary> {
 		url: found.url,
 		fixedVersion: found.fixedVersion,
 		remediation: found.remediation,
+		remediationSource: found.remediationSource,
+		remediationKey: found.remediationKey,
 		track: found.track && {
 			state: found.track.state,
 			key: found.track.key,

@@ -22,6 +22,8 @@ export interface PresentFinding {
 	fixedVersion: string | null;
 	/** Cloudflare's own remediation text for an insight; null when it sent none. */
 	remediation: string | null;
+	/** The translation key Cloudflare sent instead of remediation prose, when it did. */
+	remediationKey: string | null;
 }
 
 const MAX_TITLE = 300;
@@ -65,6 +67,7 @@ export async function insightFindings(
 					url: insight.resolveUrl,
 					fixedVersion: null,
 					remediation: insight.resolveText ? cut(insight.resolveText, MAX_REMEDIATION) : null,
+					remediationKey: insight.resolveTextKey,
 				}),
 			),
 		),
@@ -125,6 +128,7 @@ export async function dependencyFindings(scan: RepositoryScan): Promise<Reposito
 				url: item.advisory.url,
 				fixedVersion: highestFix(item.versions.map(({ fixed }) => fixed)),
 				remediation: null,
+				remediationKey: null,
 			});
 		}
 	}

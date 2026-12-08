@@ -25,6 +25,8 @@ function finding(n: number, patch: Partial<FindingDetail> = {}): FindingDetail {
 		url: "https://dash.cloudflare.com/x",
 		fixedVersion: null,
 		remediation: null,
+		remediationSource: null,
+		remediationKey: null,
 		firstSeenAt: Date.UTC(2026, 10, 1),
 		lastSeenAt: Date.UTC(2026, 10, 13),
 		raisedAt: Date.UTC(2026, 10, 1),
@@ -360,6 +362,22 @@ describe("Guard MCP tools", () => {
 					},
 					track: { key: "SEC-4" },
 					dismissal: null,
+				},
+			});
+		});
+
+		it("keeps who wrote remediation text and the key evidence visible", async () => {
+			workspace.items[0] = finding(1, {
+				remediation: "Cloudflare did not send written guidance for this finding.",
+				remediationSource: "guard",
+				remediationKey: "security_center.checks.access_policies.resolution_button",
+			});
+			const result = await call("get_finding", { workspace: "acme", id: "finding-1" });
+			expect(result.structuredContent).toMatchObject({
+				finding: {
+					remediation: "Cloudflare did not send written guidance for this finding.",
+					remediationSource: "guard",
+					remediationKey: "security_center.checks.access_policies.resolution_button",
 				},
 			});
 		});

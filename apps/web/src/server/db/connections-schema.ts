@@ -121,6 +121,8 @@ export const finding = sqliteTable(
 		url: text("url").notNull(),
 		fixedVersion: text("fixed_version"),
 		remediation: text("remediation"),
+		/** The dashboard translation key Cloudflare sent instead of remediation prose, when it did. */
+		remediationKey: text("remediation_key"),
 		firstSeenAt: integer("first_seen_at", { mode: "timestamp_ms" }).notNull(),
 		lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" }).notNull(),
 		/**

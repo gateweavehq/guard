@@ -88,6 +88,7 @@ describe("listInsights", () => {
 			userClassification: null,
 			detectionMethod: "We checked the zone's settings.",
 			resolveText: "Turn on Always Use HTTPS",
+			resolveTextKey: null,
 			resolveUrl: `https://dash.cloudflare.com/${ACCOUNT}/zones/974037826/security/settings`,
 			zoneTag: "zone-1",
 			source: "cloudflare",
@@ -102,8 +103,25 @@ describe("listInsights", () => {
 			resolveUrl: `https://dash.cloudflare.com/${ACCOUNT}/security-center`,
 			detectionMethod: null,
 			resolveText: null,
+			resolveTextKey: "security_center.checks.access_policies.resolution_button",
 			zoneTag: null,
 		});
+	});
+
+	it("bounds the translation key it keeps as evidence", async () => {
+		const overlong = `${"a".repeat(300)}.b`;
+		const { fetch } = fakeFetch(() =>
+			page(
+				[
+					issue("key", { resolve_text: "security_center.checks.example.resolution_button" }),
+					issue("long", { resolve_text: overlong }),
+				],
+				2,
+			),
+		);
+		const [key, long] = await listInsights({ accountId: ACCOUNT, token: TOKEN }, { fetch });
+		expect(key?.resolveTextKey).toBe("security_center.checks.example.resolution_button");
+		expect(long?.resolveTextKey).toBeNull();
 	});
 
 	it("reports a token without the permission as forbidden, and never repeats the token", async () => {

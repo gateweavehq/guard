@@ -187,6 +187,7 @@ export function spikeFinding(
 		url: `https://dash.cloudflare.com/${accountId}/${encodeURIComponent(zone.name)}/security/analytics/events`,
 		fixedVersion: null,
 		remediation: null,
+		remediationKey: null,
 	};
 }
 

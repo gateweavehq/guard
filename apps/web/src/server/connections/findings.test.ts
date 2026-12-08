@@ -16,6 +16,7 @@ function insight(fields: Partial<Insight>): Insight {
 		userClassification: null,
 		detectionMethod: null,
 		resolveText: "Turn on Always Use HTTPS",
+		resolveTextKey: null,
 		resolveUrl: `https://dash.cloudflare.com/${ACCOUNT}/security-center`,
 		zoneTag: null,
 		source: "cloudflare",

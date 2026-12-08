@@ -79,6 +79,10 @@ const TEXT = {
 	connection: (name: string) => `From ${name}`,
 	fixedIn: (version: string) => `Fixed in ${version}`,
 	noFix: "No fix is known for every version installed.",
+	cloudflareRemediation: "Cloudflare guidance",
+	guardRemediation: "Guard guidance",
+	genericRemediation: "Guidance",
+	receivedKey: "Cloudflare sent this translation key",
 	openIn: {
 		cloudflare: "Open in Cloudflare",
 		dependency: "Read the advisory",
@@ -126,6 +130,15 @@ export const Route = createFileRoute("/$workspace/findings")({
 	component: FindingsPage,
 	notFoundComponent: () => <Notice title={TEXT.missing}>{TEXT.missingHint}</Notice>,
 });
+
+const remediationLabel = (source: FindingView["remediationSource"]) =>
+	`${
+		source === "guard"
+			? TEXT.guardRemediation
+			: source === "cloudflare"
+				? TEXT.cloudflareRemediation
+				: TEXT.genericRemediation
+	}:`;
 
 const SEVERITY_STYLE: Record<FindingSeverity, string> = {
 	critical: "bg-destructive text-destructive-foreground",
@@ -465,7 +478,17 @@ function FindingRow({
 					)}
 				</div>
 			</div>
-			{finding.remediation && <p className="wrap-anywhere text-sm">{finding.remediation}</p>}
+			{finding.remediation && (
+				<p className="wrap-anywhere text-sm">
+					<span className="font-medium">{remediationLabel(finding.remediationSource)}</span>{" "}
+					{finding.remediation}
+				</p>
+			)}
+			{finding.remediationKey && (
+				<p className="wrap-anywhere text-xs text-muted-foreground">
+					{TEXT.receivedKey}: <code className="font-mono">{finding.remediationKey}</code>
+				</p>
+			)}
 			<p className="text-xs text-muted-foreground">
 				{TEXT.connection(finding.connectionName)} ·{" "}
 				<span title={formatDateTime(finding.firstSeenAt)}>

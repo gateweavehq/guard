@@ -19,6 +19,7 @@ export interface FakeInsight {
 	severity?: string;
 	status?: "active" | "resolved";
 	dismissed?: boolean;
+	resolve_text?: string;
 }
 
 /** What a zone's security features did on one UTC day, as Cloudflare's analytics groups it. */
