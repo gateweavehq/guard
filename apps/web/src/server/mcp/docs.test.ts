@@ -20,6 +20,7 @@ const REWRITE =
 const SCOPE = "`guard` scope";
 const NEEDS: Record<string, string> = {
 	list_workspaces: `${SCOPE}; any member`,
+	list_connections: `${SCOPE}; any member`,
 	list_findings: `${SCOPE}; any member`,
 	get_finding: `${SCOPE}; any member`,
 	dismiss_finding: `${SCOPE}; owner or admin (members get \`forbidden\`)`,
