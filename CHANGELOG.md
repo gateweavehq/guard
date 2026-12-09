@@ -8,6 +8,72 @@ read its entry before updating a self-hosted copy.
 Each version's [GitHub release](https://github.com/gateweavehq/guard/releases) carries the same
 notes. Publishing a release deploys it.
 
+## [0.8.0] - 2026-12-09
+
+Guard can send credential incident impact updates, an assistant can read the health of each
+connection through MCP, and remediation guidance that Cloudflare gives only as a key is now
+explained. This release has three migrations, which a deploy applies; the first rebuilds the
+findings table.
+
+### Added
+
+- **Credential incident impact updates.** An opt-in feed reads one bounded credential impact report
+  for a private repository and sends a readable summary of each material change through Guard's
+  hourly alert path. Sending needs the workspace's pilot binding, an owner or admin who has opted
+  in, and a verified member address whose alert preference allows it. Guard records every attempt
+  per recipient and revision, and a send whose outcome is uncertain is settled without a retry.
+  ([#80](https://github.com/gateweavehq/guard/pull/80))
+- **Reports name the window that was checked.** A credential impact report describes the exact
+  workflow interval that was checked and links to its GitHub Actions run. Components with a missing
+  or duplicate display label get distinct names. Existing v1 reports stay readable, and a refresh
+  that only adds evidence stays quiet. ([#82](https://github.com/gateweavehq/guard/pull/82))
+- **Compiled impact reports can be accepted.** With an explicit one-to-one deployment mapping, Guard
+  can read the compiled v2 report file from the already authenticated repository instead of the
+  legacy one, which stays the default. Its source revision advances the existing incident history,
+  and an older observation cannot replace a newer report.
+  ([#83](https://github.com/gateweavehq/guard/pull/83))
+- **Connection health through MCP.** A read-only `list_connections` tool returns each connection's
+  id, name, kind, target, last scan time and outcome, next scan time, and Cloudflare traffic-read
+  outcome, so an assistant can tell whether a connection's scans or traffic reads are broken. It
+  never includes tokens, token hints or sealed values.
+  ([#88](https://github.com/gateweavehq/guard/pull/88))
+- **Key-only remediation guidance is explained.** Cloudflare sometimes answers a Security Insight
+  with a dashboard translation key where prose belongs. Guard used to drop it; it now keeps the key,
+  shows it as secondary evidence, and adds one generic explanation labelled as Guard's own guidance.
+  The Findings page labels guidance as Cloudflare's or Guard's, MCP answers carry
+  `remediationSource` and `remediationKey`, and a later scan that returns real Cloudflare text
+  replaces the fallback. ([#89](https://github.com/gateweavehq/guard/pull/89))
+
+### Changed
+
+- **Static assets are cached as immutable.** Guard's fingerprinted files under `/assets/` are now
+  served with `Cache-Control: public, max-age=31556952, immutable`, so a browser keeps them for a
+  year instead of revalidating them on each visit. Pages, icons, manifests and other unversioned
+  files are not covered by this rule. ([#90](https://github.com/gateweavehq/guard/pull/90))
+- **The dependency audit policy runs in CI and fails closed.** A critical advisory always fails the
+  check, and a high advisory passes only while it matches a reviewed entry in a checked-in policy
+  file, which starts empty. A malformed audit report or advisory entry fails the check instead of
+  passing it. ([#87](https://github.com/gateweavehq/guard/pull/87))
+- **Better Auth is updated to 1.7.29,** together with other dependency updates, among them TanStack
+  Start, Vite, Wrangler, Vitest and Playwright.
+  ([#84](https://github.com/gateweavehq/guard/pull/84),
+  [#85](https://github.com/gateweavehq/guard/pull/85))
+- The README gains local setup steps and a table of scripts, and the core browser tests reuse one
+  seeded fixture. ([#86](https://github.com/gateweavehq/guard/pull/86),
+  [#79](https://github.com/gateweavehq/guard/pull/79))
+
+### If you run your own
+
+- **Three migrations apply automatically at deploy.** `0014` adds three tables for the credential
+  incident impact feed and **rebuilds the `finding` table** to widen its source check: every column
+  is copied and no finding is lost. `0015` adds columns and an index to the impact revision table.
+  `0016` adds a nullable `remediation_key` column to `finding`; the previous version runs fine on
+  it. Nothing else is needed.
+- **Incident impact updates stay off until you opt in.** After the deploy, a pilot binding and an
+  owner or admin's opt-in are required before anything is sent.
+- **No new or renamed variable, secret or binding.** Deploy as usual, with `pnpm install` first so
+  the new dependency versions are installed.
+
 ## [0.7.0] - 2026-12-04
 
 The findings list now pages past the first 500 rows, findings can carry Cloudflare's remediation
