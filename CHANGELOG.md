@@ -52,8 +52,8 @@ findings table.
   files are not covered by this rule. ([#90](https://github.com/gateweavehq/guard/pull/90))
 - **The dependency audit policy runs in CI and fails closed.** A critical advisory always fails the
   check, and a high advisory passes only while it matches a reviewed entry in a checked-in policy
-  file, which starts empty. A malformed audit report or advisory entry fails the check instead of
-  passing it. ([#87](https://github.com/gateweavehq/guard/pull/87))
+  file, which starts empty. Output that is not JSON, an advisory with an unknown severity,
+  or advisory counts that disagree with the report's totals fail the check instead of passing it. ([#87](https://github.com/gateweavehq/guard/pull/87))
 - **Better Auth is updated to 1.7.29,** together with other dependency updates, among them TanStack
   Start, Vite, Wrangler, Vitest and Playwright.
   ([#84](https://github.com/gateweavehq/guard/pull/84),
