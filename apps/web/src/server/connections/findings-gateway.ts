@@ -18,6 +18,7 @@ import { countNewFindings, findingsSeenAt, markFindingsSeen } from "../notificat
 import { appOrigin } from "../origin";
 import { fileFinding } from "../track/filing";
 import { reportAfterChange } from "../track/report";
+import { remediationOf } from "./remediation";
 
 /** The most findings a page lists. */
 export const MAX_LISTED_FINDINGS = FINDINGS_PER_PAGE;
@@ -107,6 +108,7 @@ export async function findingsOf(
 				url: finding.url,
 				fixedVersion: finding.fixedVersion,
 				remediation: finding.remediation,
+				remediationKey: finding.remediationKey,
 				firstSeenAt: finding.firstSeenAt,
 				lastSeenAt: finding.lastSeenAt,
 				raisedAt: finding.raisedAt,
@@ -166,6 +168,7 @@ export async function findingsOf(
 				...row
 			}): FindingView => ({
 				...row,
+				...remediationOf(row),
 				track:
 					trackState || trackIssueUrl
 						? {
@@ -310,6 +313,7 @@ export async function findingOf(member: Acting, id: string): Promise<FindingDeta
 			url: finding.url,
 			fixedVersion: finding.fixedVersion,
 			remediation: finding.remediation,
+			remediationKey: finding.remediationKey,
 			firstSeenAt: finding.firstSeenAt,
 			lastSeenAt: finding.lastSeenAt,
 			raisedAt: finding.raisedAt,
@@ -344,6 +348,7 @@ export async function findingOf(member: Acting, id: string): Promise<FindingDeta
 	} = row;
 	return {
 		...rest,
+		...remediationOf(rest),
 		track:
 			trackState || trackIssueUrl
 				? {

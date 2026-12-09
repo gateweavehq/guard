@@ -1,0 +1,1 @@
+ALTER TABLE `finding` ADD `remediation_key` text;

@@ -130,6 +130,8 @@ export interface ConnectionsPage {
 	connections: ConnectionView[];
 }
 
+export type RemediationSource = "cloudflare" | "guard";
+
 export interface FindingView {
 	id: string;
 	source: FindingSource;
@@ -139,8 +141,12 @@ export interface FindingView {
 	title: string;
 	url: string;
 	fixedVersion: string | null;
-	/** Cloudflare's remediation text for an insight; null for dependencies or when none was sent. */
+	/** What to do about it, when Guard has text; null when neither Cloudflare nor Guard does. */
 	remediation: string | null;
+	/** Who wrote `remediation`: Cloudflare, or Guard as a clearly marked fallback. */
+	remediationSource: RemediationSource | null;
+	/** The translation key Cloudflare sent instead of remediation prose, when it did. */
+	remediationKey: string | null;
 	firstSeenAt: number;
 	lastSeenAt: number;
 	/** When it became news (`finding.raised_at`), which is what "New" counts from. */

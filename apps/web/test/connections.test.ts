@@ -607,6 +607,83 @@ describe("listing findings", () => {
 			await world.dispose();
 		}
 	});
+	it("marks Guard's remediation fallback apart from Cloudflare's own text", async () => {
+		const world = await startWorld();
+		try {
+			const key = "security_center.checks.access_policies.resolution_button";
+			const fallback =
+				"Cloudflare did not send written guidance for this finding. Open it in the Cloudflare dashboard and review the recommended resolution there.";
+			const upstream = world.upstream.addAccount(ACCOUNT_ID, cloudflareToken(1), [
+				{
+					id: "access",
+					issue_class: "access_policy_insecure",
+					subject: "app.example.com",
+					severity: "Critical",
+					// The real API has sent this translation key where prose belongs.
+					resolve_text: key,
+				},
+				{
+					id: "dmarc",
+					issue_class: "dmarc",
+					subject: "example.com",
+					severity: "Low",
+					resolve_text: "Publish a DMARC record that rejects spoofed mail.",
+				},
+			]);
+			const { connection } = await world.connectCloudflare(ACCOUNT_ID, cloudflareToken(1));
+
+			const listed = (await world.findings()).body;
+			expect(listed.findings).toHaveLength(2);
+			expect(listed.findings.find((one) => one.kind === "access_policy_insecure")).toMatchObject({
+				remediation: fallback,
+				remediationSource: "guard",
+				remediationKey: key,
+			});
+			expect(listed.findings.find((one) => one.kind === "dmarc")).toMatchObject({
+				remediation: "Publish a DMARC record that rejects spoofed mail.",
+				remediationSource: "cloudflare",
+			});
+			const stored = await world.guard.db
+				.prepare(
+					"SELECT remediation, remediation_key FROM finding WHERE kind = 'access_policy_insecure'",
+				)
+				.first<{ remediation: string | null; remediation_key: string | null }>();
+			// Guard's words are added when the finding is read; the key is the only upstream evidence stored.
+			expect(stored).toMatchObject({ remediation: null, remediation_key: key });
+
+			const page = await world.page(`/${world.slug}/findings`);
+			expect(page.status).toBe(200);
+			expect(page.text).toContain("Guard guidance");
+			expect(page.text).toContain(fallback);
+			expect(page.text).toContain("Cloudflare guidance");
+			expect(page.text).toContain("Cloudflare sent this translation key");
+			expect(page.text).toContain(key);
+
+			// A later scan with usable Cloudflare prose replaces both the fallback and the key.
+			const access = upstream.insights.find((one) => one.id === "access");
+			if (!access) throw new Error("access insight missing");
+			access.resolve_text = "Restrict the application to the people who should reach it.";
+			await world.scanDue([connection.id]);
+			expect(
+				(await world.findings()).body.findings.find((one) => one.kind === "access_policy_insecure"),
+			).toMatchObject({
+				remediation: "Restrict the application to the people who should reach it.",
+				remediationSource: "cloudflare",
+				remediationKey: null,
+			});
+			const rescanned = await world.guard.db
+				.prepare(
+					"SELECT remediation, remediation_key FROM finding WHERE kind = 'access_policy_insecure'",
+				)
+				.first<{ remediation: string | null; remediation_key: string | null }>();
+			expect(rescanned).toMatchObject({
+				remediation: "Restrict the application to the people who should reach it.",
+				remediation_key: null,
+			});
+		} finally {
+			await world.dispose();
+		}
+	});
 });
 
 describe("scanning a repository", () => {

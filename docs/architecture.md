@@ -109,10 +109,14 @@ Findings screens, and the schemas both agree on are in `apps/web/src/lib/connect
   lockfile`), a title, a link, the fixed version, and when it was first and last seen, resolved and
   dismissed. No insight payload and no lockfile content is stored. The title of a Security Insight
   is Guard's own short English text per class (`server/connections/titles.ts`), since the API
-  sometimes sends translation keys; a class Guard has not seen gets its name made readable. The
-  link is the dashboard URL `packages/scan` builds, which can only point at `dash.cloudflare.com`,
-  or the advisory on osv.dev. Removing a connection deletes its token, findings and scans at once,
-  by foreign-key cascade.
+  sometimes sends translation keys; a class Guard has not seen gets its name made readable. Usable
+  remediation text is stored as Cloudflare's own. When the API instead sends a dashboard
+  translation key, only that key is stored (`finding.remediation_key`); the read model then says in
+  Guard's own words that Cloudflare sent no written guidance, points back to the dashboard, shows
+  the key as evidence and marks the fallback as Guard's rather than vendor text
+  (`server/connections/remediation.ts`). The link is the dashboard URL `packages/scan` builds,
+  which can only point at `dash.cloudflare.com`, or the advisory on osv.dev. Removing a connection
+  deletes its token, findings and scans at once, by foreign-key cascade.
 - **Scans without a Queue.** The hourly Cron Trigger (`0 * * * *`) scans the connections whose
   `next_scan_at` has passed, oldest first, at most 10 a run, one after another, and then sets
   the next scan a day ahead (an hour ahead after a failure that passes with time). "Scan now" runs

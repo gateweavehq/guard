@@ -39,6 +39,8 @@ export interface Insight {
 	readonly userClassification: string | null;
 	readonly detectionMethod: string | null;
 	readonly resolveText: string | null;
+	/** The dashboard translation key Cloudflare sent instead of resolution prose, when it did. */
+	readonly resolveTextKey: string | null;
 	/** Where in the Cloudflare dashboard to fix it; see {@link dashboardUrl}. */
 	readonly resolveUrl: string;
 	readonly zoneTag: string | null;
@@ -80,6 +82,9 @@ function severityOf(value: string | null | undefined): InsightSeverity {
 	return lower === "critical" || lower === "low" ? lower : "moderate";
 }
 
+/** The shape of a dashboard translation key: dotted lowercase words, never prose or markup. */
+const TRANSLATION_KEY = /^[a-z0-9_]+(?:\.[a-z0-9_]+)+$/;
+
 /**
  * Text meant for people, or null. For some insights the API sends the dashboard's translation
  * key ("security_center.checks.access_policies.detection") where the text should be, which is no
@@ -87,8 +92,18 @@ function severityOf(value: string | null | undefined): InsightSeverity {
  */
 function prose(value: string | null | undefined): string | null {
 	const trimmed = value?.trim();
-	if (!trimmed || /^[a-z0-9_]+(?:\.[a-z0-9_]+)+$/.test(trimmed)) return null;
+	if (!trimmed || TRANSLATION_KEY.test(trimmed)) return null;
 	return trimmed;
+}
+
+/** Long enough for the dashboard's keys without letting one answer fill the findings table. */
+const MAX_TRANSLATION_KEY = 300;
+
+/** A dashboard translation key, or null. */
+function translationKey(value: string | null | undefined): string | null {
+	const trimmed = value?.trim();
+	if (!trimmed || trimmed.length > MAX_TRANSLATION_KEY) return null;
+	return TRANSLATION_KEY.test(trimmed) ? trimmed : null;
 }
 
 const DASHBOARD = "https://dash.cloudflare.com";
@@ -165,6 +180,7 @@ export async function listInsights(
 				userClassification: issue.user_classification ?? null,
 				detectionMethod: prose(issue.payload?.detection_method),
 				resolveText: prose(issue.resolve_text),
+				resolveTextKey: translationKey(issue.resolve_text),
 				resolveUrl: dashboardUrl(issue.resolve_link, account.accountId),
 				zoneTag: issue.payload?.zone_tag ?? null,
 				source: issue.source ?? "cloudflare",
