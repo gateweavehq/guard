@@ -545,10 +545,12 @@ client and signs in in the browser. There is no key to copy.
   non-member gets the same "not found" as for a missing workspace, in the same words. What a role may
   do is not decided in the tools. Each tool calls the function the page's endpoint calls after
   "who is this member": `findingsOf`, `findingOf` and `changeFindingsAs` (`findings-gateway.ts`),
-  `scanNow` (`gateway.ts`) and `trafficOf` (`traffic-gateway.ts`). So a member's token can read and
-  nothing else, an owner's or admin's can also dismiss a finding, with a reason held to the page's
-  bounds, and start a scan under the page's limit of once in a few minutes per connection.
-- **Tools.** `list_workspaces`; `list_findings` (the page's filters, plus kind, connection and
+  `scanNow` (`gateway.ts`) and `trafficOf` (`traffic-gateway.ts`). `list_connections` reads the
+  same connection rows through `connectionRefs`, without token fields. So a member's token can read
+  and nothing else, an owner's or admin's can also dismiss a finding, with a reason held to the
+  page's bounds, and start a scan under the page's limit of once in a few minutes per connection.
+- **Tools.** `list_workspaces`; `list_connections` (name, kind, target and scan and traffic
+  health, never a token or hint); `list_findings` (the page's filters, plus kind, connection and
   "new since I last looked", in the page's order, 50 by default and at most 200 a call, with a cursor
   that is only an offset); `get_finding` (all the page shows, for a package its installed and fixed
   versions, lockfile and repository, and who dismissed it and why); `dismiss_finding`;

@@ -29,6 +29,17 @@ export interface GuardAccess {
 
 export type Refusal = { ok: false; status: number; error: string };
 
+export interface ConnectionHealth {
+	id: string;
+	name: string;
+	kind: ConnectionKind;
+	target: string;
+	lastScanAt: number | null;
+	lastScanOutcome: string | null;
+	nextScanAt: number;
+	trafficOutcome: string | null;
+}
+
 export interface WorkspaceAccess {
 	slug: string;
 	/** The person's role in this workspace, which decides what the tools below may change. */
@@ -38,8 +49,8 @@ export interface WorkspaceAccess {
 		window: FindingsWindow,
 	): Promise<{ total: number; findings: FindingView[] }>;
 	finding(id: string): Promise<FindingDetail | null>;
-	/** The workspace's connections by name and target: never a token or its hint. */
-	connections(): Promise<{ id: string; name: string; kind: ConnectionKind; target: string }[]>;
+	/** The workspace's connections and their scan state: never a token or its hint. */
+	connections(): Promise<ConnectionHealth[]>;
 	dismiss(id: string, reason: string): Promise<{ ok: true } | Refusal>;
 	scan(connectionId: string): Promise<{ ok: true; scan: ScanSummary } | Refusal>;
 	traffic(): Promise<{
@@ -84,6 +95,24 @@ const findingPromptInput = z.uuid().optional().describe("Finding id, if known");
 // validate results against it, so with a strict schema every field added later would fail their
 // calls until they reconnect.
 const connectionRef = z.looseObject({ id: z.string(), name: z.string() });
+const connectionHealthOutput = z.looseObject({
+	id: z.string(),
+	name: z.string(),
+	kind: z.enum(["cloudflare", "github"]),
+	target: z.string().describe("A Cloudflare account id, or owner/name on GitHub."),
+	lastScanAt: z.string().nullable().describe("ISO 8601; null until the first scan finishes."),
+	lastScanOutcome: z
+		.string()
+		.nullable()
+		.describe("ok, a failure kind, unreadable or unrecorded; null until the first scan finishes."),
+	nextScanAt: z.string().describe("When Guard next means to scan it, ISO 8601."),
+	trafficOutcome: z
+		.string()
+		.nullable()
+		.describe(
+			"For a Cloudflare connection: ok or a failure kind; null for a repository or before a scan.",
+		),
+});
 const trackLink = z.looseObject({
 	state: z.string().describe("filing, filed or proposed."),
 	key: z.string().nullable().describe("The issue's key in Gateweave Track, such as SEC-12."),
@@ -203,6 +232,34 @@ export function createGuardServer(access: GuardAccess): McpServer {
 			annotations: { readOnlyHint: true, openWorldHint: false },
 		},
 		() => run(async () => ({ workspaces: await access.workspaces() })),
+	);
+
+	server.registerTool(
+		"list_connections",
+		{
+			title: "List connections",
+			description:
+				"Lists the workspace's Cloudflare account and GitHub repository connections, with whether their scans and traffic reads are working. Use this to choose a connection for list_findings or start_scan, or to see a broken connection. Tokens and token hints are never included.",
+			inputSchema: z.object({ workspace: workspaceInput }),
+			outputSchema: z.looseObject({ connections: z.array(connectionHealthOutput) }),
+			annotations: { readOnlyHint: true, openWorldHint: false },
+		},
+		(input) =>
+			run(async () => {
+				const workspace = await open(access, input.workspace);
+				return {
+					connections: (await workspace.connections()).map((connection) => ({
+						id: connection.id,
+						name: connection.name,
+						kind: connection.kind,
+						target: connection.target,
+						lastScanAt: connection.lastScanAt === null ? null : iso(connection.lastScanAt),
+						lastScanOutcome: connection.lastScanOutcome,
+						nextScanAt: iso(connection.nextScanAt),
+						trafficOutcome: connection.trafficOutcome,
+					})),
+				};
+			}),
 	);
 
 	server.registerTool(
