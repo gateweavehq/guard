@@ -133,22 +133,32 @@ export async function listConnections(slug: string): Promise<ConnectionsPage | n
 }
 
 /**
- * A workspace's connections by name and target, which is all an assistant needs to point at one:
- * no token, not even its hint. For someone the caller has found to belong.
+ * A workspace's connections by name, target and scan state, which is what an assistant needs to
+ * point at one and see a broken one: no token, not even its hint. For someone the caller has found
+ * to belong.
  */
 export async function connectionRefs(member: Acting) {
 	const { connection } = schema;
-	return db
+	const rows = await db
 		.select({
 			id: connection.id,
 			name: connection.name,
 			kind: connection.kind,
 			target: connection.target,
+			lastScanAt: connection.lastScanAt,
+			lastScanOutcome: connection.lastScanOutcome,
+			nextScanAt: connection.nextScanAt,
+			trafficOutcome: connection.trafficOutcome,
 		})
 		.from(connection)
 		.where(eq(connection.organizationId, member.membership.workspaceId))
 		.orderBy(connection.addedAt, connection.id)
 		.all();
+	return rows.map((row) => ({
+		...row,
+		lastScanAt: row.lastScanAt?.getTime() ?? null,
+		nextScanAt: row.nextScanAt.getTime(),
+	}));
 }
 
 export async function readConnections(slug: string): Promise<Response> {

@@ -4,15 +4,34 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { FindingView, TrafficPage } from "../../lib/connection-schemas";
 import type { MemberRole } from "../../lib/roles";
 import type { FindingDetail, FindingsWindow } from "../connections/findings-gateway";
-import { createGuardServer, type GuardAccess, offsetOf, type WorkspaceAccess } from "./tools";
+import {
+	type ConnectionHealth,
+	createGuardServer,
+	type GuardAccess,
+	offsetOf,
+	type WorkspaceAccess,
+} from "./tools";
 
-const connection = {
+const connection: ConnectionHealth = {
 	id: "conn-cf",
 	name: "Main account",
 	kind: "cloudflare",
 	target: "a".repeat(32),
+	lastScanAt: Date.UTC(2026, 10, 13, 8),
+	lastScanOutcome: "invalid_response",
+	nextScanAt: Date.UTC(2026, 10, 14, 8),
+	trafficOutcome: "rate_limited",
 };
-const repository = { id: "conn-gh", name: "shop", kind: "github", target: "acme/shop" };
+const repository: ConnectionHealth = {
+	id: "conn-gh",
+	name: "shop",
+	kind: "github",
+	target: "acme/shop",
+	lastScanAt: Date.UTC(2026, 10, 13, 7),
+	lastScanOutcome: "ok",
+	nextScanAt: Date.UTC(2026, 10, 14, 7),
+	trafficOutcome: null,
+};
 
 function finding(n: number, patch: Partial<FindingDetail> = {}): FindingDetail {
 	return {
@@ -116,12 +135,7 @@ class FakeWorkspace implements WorkspaceAccess {
 		return [...this.items, dependency].find((one) => one.id === id) ?? null;
 	}
 	async connections() {
-		return [connection, repository] as {
-			id: string;
-			name: string;
-			kind: "cloudflare" | "github";
-			target: string;
-		}[];
+		return [connection, repository];
 	}
 	async dismiss(id: string, reason: string) {
 		if (this.role === "member") {
@@ -258,11 +272,12 @@ describe("Guard MCP tools", () => {
 		expect(text).toContain("never suggest");
 	});
 
-	it("lists the six tools, none of which can change a connection", async () => {
+	it("lists the seven tools, none of which can change a connection", async () => {
 		const { tools } = await client.listTools();
 		expect(tools.map((tool) => tool.name).sort()).toEqual([
 			"dismiss_finding",
 			"get_finding",
+			"list_connections",
 			"list_findings",
 			"list_workspaces",
 			"start_scan",
@@ -273,6 +288,33 @@ describe("Guard MCP tools", () => {
 	it("lists workspaces with the person's role", async () => {
 		expect((await call("list_workspaces")).structuredContent).toEqual({
 			workspaces: [{ slug: "acme", name: "Acme", role: "owner" }],
+		});
+	});
+
+	it("lists connections with their scan health and no token material", async () => {
+		expect((await call("list_connections", { workspace: "acme" })).structuredContent).toEqual({
+			connections: [
+				{
+					id: "conn-cf",
+					name: "Main account",
+					kind: "cloudflare",
+					target: "a".repeat(32),
+					lastScanAt: "2026-11-13T08:00:00.000Z",
+					lastScanOutcome: "invalid_response",
+					nextScanAt: "2026-11-14T08:00:00.000Z",
+					trafficOutcome: "rate_limited",
+				},
+				{
+					id: "conn-gh",
+					name: "shop",
+					kind: "github",
+					target: "acme/shop",
+					lastScanAt: "2026-11-13T07:00:00.000Z",
+					lastScanOutcome: "ok",
+					nextScanAt: "2026-11-14T07:00:00.000Z",
+					trafficOutcome: null,
+				},
+			],
 		});
 	});
 

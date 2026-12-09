@@ -20,7 +20,7 @@ GitHub repository with a token, sealed under `SECRETS_KEY`, and scans (daily, an
 turn Security Insights and vulnerable dependencies into findings that members read and admins
 dismiss. Daily counts of each zone's WAF and bot activity (a Traffic page, and a finding when a day
 spikes) are stored as aggregates only. Track issues and Agents pull requests from findings, email and
-an MCP server (`/mcp`, OAuth sign-in as the person, six tools) are built too.
+an MCP server (`/mcp`, OAuth sign-in as the person, seven tools) are built too.
 
 Read [docs/architecture.md](docs/architecture.md) before changing auth, the deployment's sign-up
 rules, anything about connections, sealing and scans, or how D1 is asked ("When a query of D1

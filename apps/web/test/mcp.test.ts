@@ -392,11 +392,12 @@ describe("an assistant of an owner", () => {
 		await owner?.client.close();
 	});
 
-	it("lists the six tools", async () => {
+	it("lists the seven tools", async () => {
 		const { tools } = await owner.client.listTools();
 		expect(tools.map((tool) => tool.name).sort()).toEqual([
 			"dismiss_finding",
 			"get_finding",
+			"list_connections",
 			"list_findings",
 			"list_workspaces",
 			"start_scan",
@@ -417,6 +418,37 @@ describe("an assistant of an owner", () => {
 			});
 		} finally {
 			await other.client.close();
+		}
+	});
+
+	it("lists connections with their scan health, without token material", async () => {
+		const result = await callAs(owner.client, "list_connections", { workspace: world.slug });
+		expect(result.structuredContent).toMatchObject({
+			connections: [
+				{
+					id: cloudflareConnection,
+					name: "Main account",
+					kind: "cloudflare",
+					target: ACCOUNT_ID,
+					lastScanAt: expect.any(String),
+					lastScanOutcome: "ok",
+					nextScanAt: expect.any(String),
+					trafficOutcome: "ok",
+				},
+				{
+					id: repositoryConnection,
+					name: "acme/shop",
+					kind: "github",
+					target: "acme/shop",
+					lastScanAt: expect.any(String),
+					lastScanOutcome: "ok",
+					nextScanAt: expect.any(String),
+					trafficOutcome: null,
+				},
+			],
+		});
+		for (const connection of (result.structuredContent as { connections: object[] }).connections) {
+			expect(connection).not.toHaveProperty("tokenHint");
 		}
 	});
 
@@ -578,6 +610,7 @@ describe("an assistant of an owner", () => {
 		const { tools } = await owner.client.listTools();
 		texts.push(JSON.stringify(tools));
 		texts.push(textOf(await callAs(owner.client, "list_workspaces")));
+		texts.push(textOf(await callAs(owner.client, "list_connections", { workspace: world.slug })));
 		const everything = listed(
 			await callAs(owner.client, "list_findings", { workspace: world.slug, limit: 200 }),
 		);
@@ -751,6 +784,7 @@ describe("who may do what, as the pages decide it", () => {
 		const assistant = await assistantFor(stranger);
 		try {
 			const calls: [string, Record<string, unknown>][] = [
+				["list_connections", {}],
 				["list_findings", {}],
 				["get_finding", { id: "anything" }],
 				["dismiss_finding", { id: "anything", reason: "why not" }],
