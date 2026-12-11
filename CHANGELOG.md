@@ -8,6 +8,40 @@ read its entry before updating a self-hosted copy.
 Each version's [GitHub release](https://github.com/gateweavehq/guard/releases) carries the same
 notes. Publishing a release deploys it.
 
+## [0.8.1] - 2026-12-12
+
+Guard's runtime dependencies moved to newer patch and minor versions, with the Better Auth packages
+kept on one version. There is no migration in this release.
+
+### Changed
+
+- **Runtime dependencies moved.** These are the packages in the Worker's `dependencies` that
+  changed, and the ones to read the release notes of if you run your own copy
+  ([#93](https://github.com/gateweavehq/guard/pull/93)):
+  - `better-auth`, `@better-auth/core`, `@better-auth/mcp` and `@better-auth/oauth-provider`:
+    1.7.29 to 1.7.30. Every `@better-auth/*` package in the lockfile is on 1.7.30.
+  - `jose`: 6.2.19 to 6.3.1
+  - `@modelcontextprotocol/server`: 2.4.0 to 2.5.0
+  - `@tanstack/react-router`: 1.170.46 to 1.171.0
+  - `@tanstack/react-start`: 1.170.0 to 1.170.1
+  - `radix-ui`: 1.8.1 to 1.8.4
+  - `lucide-react`: 1.85.0 to 1.89.0
+  - `tailwind-merge`: 3.7.2 to 3.7.3
+  - `@fontsource-variable/inter`: 5.3.0 to 5.3.1
+
+  The change touches no migration and no schema file.
+- **Development tooling moved too,** which affects building and testing but not what runs: Wrangler
+  4.170.0 to 4.171.1, Vite 8.4.0 to 8.4.2, `@cloudflare/vite-plugin` 1.70.2 to 1.72.1, Biome
+  2.6.9 to 2.6.10, `@vitejs/plugin-react` 6.3.0 to 6.3.1, `@modelcontextprotocol/client` 2.4.0 to
+  2.5.0, `@tanstack/router-cli` 1.168.1 to 1.168.2 and `@tanstack/react-router-devtools` 1.167.4
+  to 1.167.5.
+
+### If you run your own
+
+- No migration, variable or secret. Deploy as usual, with `pnpm install` first so the new
+  dependency versions are installed.
+- Nothing in the diff adds or renames a binding, a variable or a secret.
+
 ## [0.8.0] - 2026-12-09
 
 Guard can send credential incident impact updates, an assistant can read the health of each
