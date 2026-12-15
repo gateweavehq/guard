@@ -43,7 +43,7 @@ async function rollForward(world: World, connectionId: string) {
 }
 
 const trafficQueries = (world: World) =>
-	world.upstream.queries.filter((query) => query.query.includes("zoneTag_in"));
+	world.upstream.queries.filter((query) => query.query.includes("byAction:"));
 
 const spikeOf = async (world: World, connectionId: string) =>
 	(await world.findingRows(connectionId)).filter((row) => row.kind === "waf_spike");
@@ -118,12 +118,15 @@ describe("reading traffic", () => {
 		]);
 		expect(await world.trafficOutcome(connection.id)).toBe("ok");
 
-		// A second scan has nothing new to read, so it asks for nothing and writes nothing, even
-		// though the upstream's numbers have moved.
+		// A second scan needs only the visitor counts. The stored WAF counts stay as they were.
 		blocked(zone, 3, 99_999);
 		const asked = world.upstream.queries.length;
 		await world.scanDue([connection.id]);
-		expect(world.upstream.queries.length).toBe(asked);
+		const repeated = world.upstream.queries.slice(asked);
+		expect(repeated).toHaveLength(1);
+		expect(repeated[0]?.query).toContain("edgeResponseStatus");
+		expect(repeated[0]?.variables.since).toBe(`${day(1)}T00:00:00Z`);
+		expect(repeated[0]?.variables.until).toBe(`${day(0)}T00:00:00Z`);
 		expect(await world.trafficRows(connection.id)).toEqual(rows);
 
 		// The next day brings one more, and reads only that.
@@ -160,6 +163,12 @@ describe("reading traffic", () => {
 		// The connect's probe names one zone; the scan's batches name ten at most. They run four at a
 		// time, so the order they reach Cloudflare in is not fixed.
 		const queries = trafficQueries(world).slice(-6);
+		const errors = world.upstream.queries
+			.slice(before)
+			.filter((one) => one.query.includes("edgeResponseStatus"));
+		expect(errors.flatMap((one) => one.variables.zones as string[]).sort()).toEqual(
+			stored.map((one) => one.zone_id).sort(),
+		);
 		const sizes = queries.map((query) => (query.variables.zones as string[]).length);
 		expect(sizes.toSorted((a, b) => b - a)).toEqual([10, 10, 10, 10, 10, 1]);
 		for (const query of world.upstream.queries.slice(before)) {
@@ -338,6 +347,116 @@ describe("reading traffic", () => {
 		expect(await world.trafficZones(connection.id)).toEqual([]);
 		expect((await world.trafficRows(kept.id)).length).toBeGreaterThan(0);
 		expect((await world.trafficZones(kept.id)).length).toBe(1);
+	});
+});
+
+describe("the server error finding", () => {
+	let world: World;
+	beforeAll(async () => {
+		world = await startWorld();
+	});
+	afterAll(async () => {
+		await world?.dispose();
+	});
+
+	function setup() {
+		const account = nextAccount();
+		const token = cloudflareToken(12);
+		const upstream = world.upstream.addAccount(account, token);
+		const add = (name: string, visits: number, count: number, blockedCount = 0) => {
+			const zone = world.upstream.addZone(account, name);
+			zone.days[day(1)] = {
+				actions: blockedCount
+					? [{ action: "block", source: "firewallCustom", count: blockedCount }]
+					: [],
+				visits,
+				errors: [
+					{ edgeResponseStatus: 500, count: 50 },
+					{ edgeResponseStatus: 502, count: count - 50 },
+				],
+			};
+			return zone;
+		};
+		return { account, upstream, add, connect: () => world.connectCloudflare(account, token) };
+	}
+
+	it("requires 100 errors and 1% of visits, with high severity from 5%", async () => {
+		const { account, add, connect } = setup();
+		const shop = add("shop.example", 10000, 350);
+		add("high.example", 10000, 600);
+		add("floor.example", 1000, 99);
+		add("share.example", 20000, 150);
+		add("empty.example", 0, 350);
+		add("minimum.example", 10000, 100);
+		add("boundary.example", 10000, 500);
+		const { connection } = await connect();
+		const findings = (await world.findingRows(connection.id)).filter(
+			(one) => one.kind === "edge_5xx",
+		);
+		expect(findings.map((one) => [one.subject, one.severity])).toEqual([
+			["boundary.example", "high"],
+			["high.example", "high"],
+			["minimum.example", "moderate"],
+			["shop.example", "moderate"],
+		]);
+		expect(findings.find((one) => one.subject === shop.name)).toMatchObject({
+			fingerprint: `traffic:${account}:edge_5xx:${shop.id}`,
+			title:
+				"3.5% of visitor requests to shop.example ended in a server error yesterday: 350 of 10,000, mostly 502",
+			url: `https://dash.cloudflare.com/${account}/shop.example/analytics/traffic`,
+		});
+		expect(findings.find((one) => one.subject === "high.example")?.title).toContain("6.0%");
+	});
+
+	it("holds only server error findings when their batch fails and still judges spikes", async () => {
+		const { upstream, add, connect } = setup();
+		const a = add("a.example", 10000, 350, 1000);
+		const b = add("b.example", 10000, 350);
+		const { connection } = await connect();
+		expect(await spikeOf(world, connection.id)).toHaveLength(1);
+		await rollForward(world, connection.id);
+		blocked(a, 1, 100);
+		blocked(b, 1, 1000);
+		upstream.errorsStatus = 403;
+		await world.scanDue([connection.id]);
+		expect(await world.trafficOutcome(connection.id)).toBe("ok");
+		const rows = await world.findingRows(connection.id);
+		expect(rows.filter((row) => row.kind === "edge_5xx").map((row) => row.resolved_at)).toEqual([
+			null,
+			null,
+		]);
+		const spikes = await spikeOf(world, connection.id);
+		expect(spikes.filter((row) => row.resolved_at === null).map((row) => row.subject)).toEqual([
+			b.name,
+		]);
+	});
+
+	it("judges server errors when WAF counts fail and holds only refused zones on a later read", async () => {
+		const { add, connect } = setup();
+		const a = add("a.example", 10000, 99);
+		const b = add("b.example", 10000, 99);
+		const { connection } = await connect();
+		await rollForward(world, connection.id);
+		for (const zone of [a, b]) {
+			zone.analytics = false;
+			zone.errorAnalytics = true;
+			zone.days[day(1)] = {
+				actions: [],
+				visits: 10000,
+				errors: [{ edgeResponseStatus: 503, count: 600 }],
+			};
+		}
+		await world.scanDue([connection.id]);
+		expect(await world.trafficOutcome(connection.id)).toBe("forbidden");
+		const errors = async () =>
+			(await world.findingRows(connection.id)).filter((row) => row.kind === "edge_5xx");
+		expect((await errors()).map((row) => row.severity)).toEqual(["high", "high"]);
+		a.errorAnalytics = false;
+		b.days = {};
+		await world.scanDue([connection.id]);
+		expect(
+			(await errors()).filter((row) => row.resolved_at === null).map((row) => row.subject),
+		).toEqual([a.name]);
 	});
 });
 
@@ -574,9 +693,9 @@ describe("a token without Analytics Read", () => {
 		const pending = nextAccount();
 		world.upstream.addAccount(pending, cloudflareToken(22));
 		world.upstream.addZone(pending, "soon.example", { status: "pending", analytics: false });
-		const asked = trafficQueries(world).length;
+		const asked = world.upstream.queries.length;
 		await world.connectCloudflare(pending, cloudflareToken(22));
-		expect(trafficQueries(world).length).toBe(asked);
+		expect(world.upstream.queries).toHaveLength(asked);
 	});
 
 	it("loses its traffic but not its insights, shows why, and keeps the spike finding open", async () => {

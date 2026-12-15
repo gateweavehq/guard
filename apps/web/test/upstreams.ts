@@ -24,6 +24,8 @@ export interface FakeInsight {
 
 /** What a zone's security features did on one UTC day, as Cloudflare's analytics groups it. */
 export interface FakeDay {
+	visits?: number;
+	errors?: { edgeResponseStatus: number; count: number }[];
 	actions: { action: string; source: string; count: number }[];
 	countries?: { name: string; action: string; count: number }[];
 	hosts?: { name: string; action: string; count: number }[];
@@ -61,6 +63,7 @@ export interface FakeZone {
 	plan: string;
 	/** Whether the token has Analytics › Read on this zone. */
 	analytics: boolean;
+	errorAnalytics?: boolean;
 	/** `YYYY-MM-DD` to what happened. A day left out had nothing acted on. */
 	days: Record<string, FakeDay>;
 	events: FakeEvent[];
@@ -88,6 +91,7 @@ interface FakeAccount {
 	status?: number;
 	/** An answer to give instead of the zone list, such as 500. */
 	zonesStatus?: number;
+	errorsStatus?: number;
 	/** Answer GraphQL with Cloudflare's `budget` error, as an account over its limit does. */
 	budget?: boolean;
 }
@@ -177,6 +181,11 @@ export function startUpstreams() {
 		}
 		const { variables } = body;
 		if (Array.isArray(variables.zones)) {
+			const errors = body.query.includes("edgeResponseStatus");
+			if (errors && account.errorsStatus)
+				return Response.json({}, { status: account.errorsStatus });
+			const readable = (zone: FakeZone) =>
+				errors ? (zone.errorAnalytics ?? zone.analytics) : zone.analytics;
 			const tags = variables.zones as string[];
 			if (tags.length > 10) {
 				return Response.json({ data: null, errors: [{ message: "too many zones requested" }] });
@@ -184,10 +193,10 @@ export function startUpstreams() {
 			const since = String(variables.since).slice(0, 10);
 			const until = String(variables.until).slice(0, 10);
 			const refused = tags.filter(
-				(tag) => !account.zones.some((zone) => zone.id === tag && zone.analytics),
+				(tag) => !account.zones.some((zone) => zone.id === tag && readable(zone)),
 			);
-			const zones = tags.flatMap((tag) => {
-				const zone = account.zones.find((one) => one.id === tag && one.analytics);
+			const zones = tags.flatMap<Record<string, unknown>>((tag) => {
+				const zone = account.zones.find((one) => one.id === tag && readable(one));
 				if (!zone) return [];
 				const groups = (pick: (day: FakeDay) => Record<string, unknown>[]) =>
 					Object.entries(zone.days)
@@ -198,6 +207,14 @@ export function startUpstreams() {
 								dimensions: { date, ...dimensions },
 							})),
 						);
+				if (errors)
+					return [
+						{
+							zoneTag: tag,
+							visits: groups((day) => (day.visits === undefined ? [] : [{ count: day.visits }])),
+							errors: groups((day) => day.errors ?? []),
+						},
+					];
 				return [
 					{
 						zoneTag: tag,

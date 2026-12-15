@@ -153,8 +153,8 @@ Cloudflare), `apps/web/src/server/connections/traffic.ts` (what a scan reads, ju
   the most acted-on requests, it reads the rules that acted, from sampled events
   (`firewallEventsAdaptive`): at most two pages of `min(10000, maxPageSize)`, each event weighted
   by its `sampleInterval`, the top 10 by count, marked `partial` when the cap cut the day short.
-  A zone's `last_day` is the last complete day read, so a scan with nothing new to read asks
-  Cloudflare for no counts.
+  A zone's `last_day` is the last complete day of WAF counts read. A scan skips those counts
+  when it already has them.
 - **What is stored, and what never is.** D1 holds counts and nothing that names a visitor:
   `traffic_count` (connection, zone, UTC day, dimension `action`, `country`, `host` or `rule`, key,
   count, and for a rule its description, source and whether it is partial) and `traffic_zone` (the
@@ -182,7 +182,7 @@ Cloudflare), `apps/web/src/server/connections/traffic.ts` (what a scan reads, ju
   zone (`traffic_zone.last_failure`), and the Connections and Traffic pages say what to fix. The
   traffic is written in a batch of its own before the findings are changed, so a failing write cannot
   keep the insights from being recorded. A failure that passes with time brings the next scan within
-  the hour; the days already read are not read again.
+  the hour.
 - **The spike rule.** `waf_spike`, source `cloudflare`, one finding per zone, severity `low`
   (the WAF is working; it is worth a look, not an alarm). Yesterday's mitigated requests are more
   than 5 times the median of the 7 days before, with at least 3 of those days known and at least
@@ -193,8 +193,14 @@ Cloudflare), `apps/web/src/server/connections/traffic.ts` (what a scan reads, ju
   anything else, such as `log` or `skip`, counts as the request getting through). The fingerprint is
   `traffic:<account>:waf_spike:<zone id>`, so it is one finding while it lasts and resolves on the
   first scan where yesterday is no longer a spike. Like an unreadable lockfile, a zone Guard could not
-  read keeps its finding open, and a connection whose traffic could not be read keeps all of its
-  traffic findings open (`held` in `scan.ts`).
+  read keeps its spike finding open (`held` in `scan.ts`).
+- **Server errors.** Each scan checks yesterday's visitor requests per zone. Guard raises
+  `edge_5xx` when at least 100 requests and at least 1% of the total ended in a 5xx response.
+  Severity is `moderate` below 5% and `high` from 5% up. Both the total and the counts by
+  `edgeResponseStatus` use `requestSource: "eyeball"` because Cloudflare can record Workers Cache
+  API and Early Hints cache misses as 504s that no visitor saw. The counts appear only in the
+  finding title. A failed read holds only the affected zones' server error findings, independently
+  of the WAF read.
 - **The Traffic page** (`/$workspace/traffic`, `GET /api/traffic/<workspace>`) is for any member and
   answers a non-member as a missing workspace. Per zone it draws the stored days as inline SVG bars
   with a text summary beside it, and lists yesterday's top rules (marked "sampled", or "partial"), the
@@ -865,10 +871,9 @@ the API and auth, with D1 for accounts and workspaces.
 - **More ways to be told.** Email and the badge are built (see "Notifications"). Slack, webhooks,
   choices per severity or connection, and a push to a phone are not, and neither is an alert the
   moment a "Scan now" finishes: it goes with the next hourly run.
-- **More rules from configuration and traffic.** Only the spike is built
-  (see "Traffic" and "Protection"). A finding for managed rules being off waits for a measurement of
-  which insight class says so; until then the Protection page shows it. Guard does not yet read
-  account-level rulesets, DDoS overrides or Super Bot Fight Mode's settings.
+- **More rules from configuration and traffic.** A finding for managed rules being off waits for a
+  measurement of which insight class says so. Until then the Protection page shows it. Guard does
+  not yet read account-level rulesets, DDoS overrides or Super Bot Fight Mode's settings.
 - **Token links with the permissions ticked** wait for Cloudflare to document the template keys of
   the WAF, Bot Management and Security Center Insights permissions.
 - **More for actions.** "File in Track" and "Ask Agents for a fix" through a Track label are built
