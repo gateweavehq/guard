@@ -6,6 +6,7 @@ import {
 	listZones,
 	MAX_ZONES_PER_QUERY,
 	probeTraffic,
+	readErrors,
 	readRules,
 	readTraffic,
 	utcDay,
@@ -25,7 +26,10 @@ async function sent(request: Request) {
 	return (await request.json()) as { query: string; variables: Record<string, unknown> };
 }
 
-const group = (count: number, dimensions: Record<string, string>) => ({ count, dimensions });
+const group = (count: number, dimensions: Record<string, string | number>) => ({
+	count,
+	dimensions,
+});
 
 /** The answer in the shape measured on 2026-11-14: accounts, then zones, with each node's groups. */
 function trafficAnswer(zones: Record<string, unknown>[]) {
@@ -277,6 +281,76 @@ describe("readTraffic", () => {
 	});
 });
 
+describe("readErrors", () => {
+	const date = "2026-11-13";
+	const range = { since: date, until: "2026-11-14" };
+
+	it("counts only visitor requests in both the total and the errors by status", async () => {
+		const { fetch, requests } = fakeFetch(() =>
+			trafficAnswer([
+				{
+					zoneTag: ZONE_A,
+					visits: [group(10000, { date })],
+					errors: [
+						group(300, { date, edgeResponseStatus: 502 }),
+						group(50, { date, edgeResponseStatus: 500 }),
+					],
+				},
+				{ zoneTag: ZONE_B, visits: [group(5000, { date })], errors: [] },
+			]),
+		);
+		const result = await readErrors(credentials, [ZONE_A, ZONE_B], range, { fetch });
+		expect(result.get(ZONE_A)).toEqual({
+			ok: true,
+			days: [
+				{
+					day: date,
+					visits: 10000,
+					errors: [
+						{ status: 502, count: 300 },
+						{ status: 500, count: 50 },
+					],
+				},
+			],
+		});
+		expect(result.get(ZONE_B)).toEqual({
+			ok: true,
+			days: [{ day: date, visits: 5000, errors: [] }],
+		});
+		const { query } = await sent(requests[0] as Request);
+		const [visits, errors] = query.split("errors:");
+		expect(visits).toContain("visits: httpRequestsAdaptiveGroups(limit: 100,");
+		expect(visits).toContain('requestSource: "eyeball"');
+		expect(visits).not.toContain("edgeResponseStatus");
+		expect(errors).toContain("httpRequestsAdaptiveGroups(limit: 1000,");
+		expect(errors).toContain('requestSource: "eyeball"');
+		expect(errors).toContain("edgeResponseStatus_geq: 500");
+	});
+
+	it("keeps a zone that does not have access separate from one that answered", async () => {
+		const { fetch } = fakeFetch(() =>
+			json({
+				data: { viewer: { accounts: [{ zones: [{ zoneTag: ZONE_A, visits: [], errors: [] }] }] } },
+				errors: [{ message: `zone '${ZONE_B}' does not have access to the path` }],
+			}),
+		);
+		const result = await readErrors(credentials, [ZONE_A, ZONE_B], range, { fetch });
+		expect(result.get(ZONE_A)).toEqual({ ok: true, days: [] });
+		expect(result.get(ZONE_B)).toEqual({ ok: false, failure: "forbidden" });
+	});
+
+	it("rejects a malformed response status", async () => {
+		const { fetch } = fakeFetch(() =>
+			trafficAnswer([
+				{ zoneTag: ZONE_A, visits: [], errors: [group(50, { date, edgeResponseStatus: "500" })] },
+			]),
+		);
+		await expect(readErrors(credentials, [ZONE_A], range, { fetch })).rejects.toMatchObject({
+			failure: "invalid_response",
+		});
+	});
+});
+
 describe("probeTraffic", () => {
 	it("passes when the zone answers and fails with the zone's refusal otherwise", async () => {
 		const ok = fakeFetch(() => trafficAnswer([zoneNode(ZONE_A)]));
@@ -447,6 +521,9 @@ describe("what Guard asks about a visitor", () => {
 			if (body.query.includes("firewallEventsAdaptive(")) {
 				return json({ data: { viewer: { zones: [{ firewallEventsAdaptive: [] }] } } });
 			}
+			if (body.query.includes("edgeResponseStatus")) {
+				return trafficAnswer([{ zoneTag: ZONE_A, visits: [], errors: [] }]);
+			}
 			return trafficAnswer([zoneNode(ZONE_A)]);
 		});
 		await readTraffic(
@@ -455,13 +532,19 @@ describe("what Guard asks about a visitor", () => {
 			{ since: "2026-11-06", until: "2026-11-14" },
 			{ fetch },
 		);
+		await readErrors(
+			credentials,
+			[ZONE_A],
+			{ since: "2026-11-13", until: "2026-11-14" },
+			{ fetch },
+		);
 		await probeTraffic(credentials, ZONE_A, { fetch });
 		await readRules(credentials, ZONE_A, "2026-11-13", { fetch });
 		await listZones(credentials, {
 			fetch: fakeFetch(() => json({ success: true, result: [] })).fetch,
 		});
 
-		expect(queries.length).toBeGreaterThanOrEqual(4);
+		expect(queries.length).toBeGreaterThanOrEqual(5);
 		const forbidden = [
 			"clientIP",
 			"userAgent",

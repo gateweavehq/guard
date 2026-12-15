@@ -3,7 +3,7 @@ import { CLOUDFLARE_API, isAccountId } from "./cloudflare";
 import { UpstreamError, type UpstreamFailure } from "./errors";
 import { apiBase, type FetchOptions, readJson, send } from "./http";
 
-// What Cloudflare's WAF and bot features did to a zone's requests, as daily counts. Guard reads
+// Daily counts of WAF and bot activity, visitor requests and errors by response status. Guard reads
 // them with the zone permission Analytics › Read, and asks for aggregates and for nothing that
 // names a visitor: no address, user agent, path, query, ray id or ASN, in any query. That is
 // invariant 3 of AGENTS.md, and `test/traffic.test.ts` fails if a query's text names one.
@@ -168,7 +168,7 @@ interface GraphqlError {
  * What an `errors` array in a 200 means. The messages are matched and never kept: one may carry
  * a token's id, and a failure here records its kind only.
  */
-function classify(errors: readonly GraphqlError[]) {
+function classify(errors: readonly GraphqlError[], zoneIds: readonly string[]) {
 	let failure: UpstreamFailure | null = null;
 	const forbiddenZones = new Set<string>();
 	const fail = (kind: UpstreamFailure) => {
@@ -186,7 +186,9 @@ function classify(errors: readonly GraphqlError[]) {
 			// A message that names no zone we can read is a refusal of the whole request.
 			if (tags.length === 0) fail("forbidden");
 		} else if (/does not have (?:permission|access)/i.test(message)) {
-			fail("forbidden");
+			const tag = /zone ['"]?([0-9a-f]{32})['"]? does not have access/i.exec(message)?.[1];
+			if (tag && zoneIds.includes(tag)) forbiddenZones.add(tag);
+			else fail("forbidden");
 		} else if (/authenticat|invalid (?:api )?token/i.test(message)) {
 			fail("unauthorized");
 		} else {
@@ -202,6 +204,7 @@ async function graphql(
 	query: string,
 	variables: Record<string, unknown>,
 	options: FetchOptions,
+	zoneIds: readonly string[] = [],
 ): Promise<{ data: unknown; forbiddenZones: Set<string> }> {
 	const response = await send(
 		"cloudflare",
@@ -221,7 +224,7 @@ async function graphql(
 	);
 	const body = await readJson("cloudflare", response, graphqlResponse);
 	const { failure, forbiddenZones } = body.errors?.length
-		? classify(body.errors)
+		? classify(body.errors, zoneIds)
 		: { failure: null, forbiddenZones: new Set<string>() };
 	if (failure) {
 		throw new UpstreamError("cloudflare", failure, `cloudflare refused the query (${failure})`, {
@@ -260,43 +263,62 @@ export interface TrafficDay {
 	readonly hosts: NamedCount[];
 }
 
-export type ZoneTraffic =
-	| { readonly ok: true; readonly days: TrafficDay[] }
+type ZoneDays<T> =
+	| { readonly ok: true; readonly days: T[] }
 	| { readonly ok: false; readonly failure: UpstreamFailure };
+
+export type ZoneTraffic = ZoneDays<TrafficDay>;
+
+export interface ErrorDay {
+	day: string;
+	visits: number;
+	errors: { status: number; count: number }[];
+}
+
+export type ZoneErrors = ZoneDays<ErrorDay>;
 
 const date = z.string().regex(DAY);
 const groups = <T extends z.ZodRawShape>(dimensions: T) =>
 	z.array(z.object({ count: z.number().nonnegative(), dimensions: z.object(dimensions) }));
 
-const trafficData = z.object({
-	viewer: z.object({
-		accounts: z.array(
-			z.object({
-				zones: z.array(
-					z.object({
-						zoneTag: z.string(),
-						byAction: groups({ date, securityAction: z.string(), securitySource: z.string() }),
-						byCountry: groups({
-							date,
-							securityAction: z.string(),
-							clientCountryName: z.string(),
-						}),
-						byHost: groups({
-							date,
-							securityAction: z.string(),
-							clientRequestHTTPHost: z.string(),
-						}),
-					}),
-				),
-			}),
-		),
+const trafficZone = z.object({
+	zoneTag: z.string(),
+	byAction: groups({ date, securityAction: z.string(), securitySource: z.string() }),
+	byCountry: groups({
+		date,
+		securityAction: z.string(),
+		clientCountryName: z.string(),
+	}),
+	byHost: groups({
+		date,
+		securityAction: z.string(),
+		clientRequestHTTPHost: z.string(),
 	}),
 });
 
+const errorZone = z.object({
+	zoneTag: z.string(),
+	visits: groups({ date }),
+	errors: groups({ date, edgeResponseStatus: z.number().int().min(500).max(599) }),
+});
+
+// Workers Cache API and Early Hints cache misses can appear as 504s that no visitor saw.
+// Both counts need the same "eyeball" filter so they describe the same requests.
+const ERRORS_QUERY = `query($account: string!, $zones: [string!], $since: Time!, $until: Time!) {
+  viewer { accounts(filter: { accountTag: $account }) {
+    zones(filter: { zoneTag_in: $zones }) {
+      zoneTag
+      visits: httpRequestsAdaptiveGroups(limit: 100,
+        filter: { datetime_geq: $since, datetime_lt: $until, requestSource: "eyeball" },
+        orderBy: [count_DESC]) { count dimensions { date } }
+      errors: httpRequestsAdaptiveGroups(limit: 1000,
+        filter: { datetime_geq: $since, datetime_lt: $until, requestSource: "eyeball", edgeResponseStatus_geq: 500 },
+        orderBy: [count_DESC]) { count dimensions { date edgeResponseStatus } }
+    } } } }`;
+
 /**
- * Only these dimensions are ever asked for. `securityAction_neq: "unknown"` keeps the requests a
- * security feature acted on. The groups arrive biggest first, so a page cut at 10,000 loses the
- * smallest.
+ * `securityAction_neq: "unknown"` keeps the requests a security feature acted on.
+ * The groups arrive biggest first, so a page cut at 10,000 loses the smallest.
  */
 const TRAFFIC_QUERY = `query($account: string!, $zones: [string!], $since: Time!, $until: Time!) {
   viewer { accounts(filter: { accountTag: $account }) {
@@ -346,22 +368,15 @@ interface DayRows {
 	hosts: NamedCount[];
 }
 
-/**
- * Per zone and UTC day, counts by action and source, and the top countries and hosts among the
- * mitigated requests, for the days from `since` up to but not including `until` (`YYYY-MM-DD`; at
- * most 30 days apart, which is as far as a Free zone may ask). Up to {@link MAX_ZONES_PER_QUERY}
- * zones, in one request.
- *
- * A zone Cloudflare names as not authorized comes back as `forbidden` and does not spoil the
- * others. Any other failure in the answer throws, with only its kind. A day on which nothing was
- * acted on has no entry.
- */
-export async function readTraffic(
+async function readDaily<T extends { zoneTag: string }, D>(
 	account: Credentials,
 	zoneIds: readonly string[],
 	range: { since: string; until: string },
-	options: FetchOptions = {},
-): Promise<Map<string, ZoneTraffic>> {
+	options: FetchOptions,
+	query: string,
+	schema: z.ZodType<T>,
+	daysOf: (zone: T) => D[],
+): Promise<Map<string, ZoneDays<D>>> {
 	if (!isAccountId(account.accountId)) throw notAccount();
 	if (zoneIds.length === 0) return new Map();
 	if (zoneIds.length > MAX_ZONES_PER_QUERY) {
@@ -376,7 +391,7 @@ export async function readTraffic(
 	}
 	const { data, forbiddenZones } = await graphql(
 		account,
-		TRAFFIC_QUERY,
+		query,
 		{
 			account: account.accountId,
 			zones: zoneIds,
@@ -384,13 +399,18 @@ export async function readTraffic(
 			until: `${range.until}T00:00:00Z`,
 		},
 		options,
+		// A path refusal fails the WAF read as a whole. For server errors we can hold the named zone alone.
+		query === ERRORS_QUERY ? zoneIds : [],
 	);
-	const parsed = data === null ? null : trafficData.safeParse(data);
+	const dailyData = z.object({
+		viewer: z.object({ accounts: z.array(z.object({ zones: z.array(schema) })) }),
+	});
+	const parsed = data === null ? null : dailyData.safeParse(data);
 	if (parsed && !parsed.success) throw unexpected();
 	const answered = new Map(
 		(parsed?.data.viewer.accounts[0]?.zones ?? []).map((zone) => [zone.zoneTag, zone]),
 	);
-	const out = new Map<string, ZoneTraffic>();
+	const out = new Map<string, ZoneDays<D>>();
 	for (const id of zoneIds) {
 		const zone = answered.get(id);
 		if (forbiddenZones.has(id)) {
@@ -401,6 +421,49 @@ export async function readTraffic(
 			out.set(id, { ok: false, failure: "not_found" });
 			continue;
 		}
+		out.set(id, { ok: true, days: daysOf(zone) });
+	}
+	return out;
+}
+
+export function readErrors(
+	account: Credentials,
+	zoneIds: readonly string[],
+	range: { since: string; until: string },
+	options: FetchOptions = {},
+): Promise<Map<string, ZoneErrors>> {
+	return readDaily(account, zoneIds, range, options, ERRORS_QUERY, errorZone, (zone) => {
+		const days = new Map<string, ErrorDay>();
+		const rowsOf = (day: string) => {
+			const rows = days.get(day) ?? { day, visits: 0, errors: [] };
+			days.set(day, rows);
+			return rows;
+		};
+		for (const { count, dimensions } of zone.visits) rowsOf(dimensions.date).visits += count;
+		for (const { count, dimensions } of zone.errors) {
+			rowsOf(dimensions.date).errors.push({ status: dimensions.edgeResponseStatus, count });
+		}
+		return [...days.values()].sort((a, b) => compare(a.day, b.day));
+	});
+}
+
+/**
+ * Per zone and UTC day, counts by action and source, and the top countries and hosts among the
+ * mitigated requests, for the days from `since` up to but not including `until` (`YYYY-MM-DD`; at
+ * most 30 days apart, which is as far as a Free zone may ask). Up to {@link MAX_ZONES_PER_QUERY}
+ * zones, in one request.
+ *
+ * A zone Cloudflare names as not authorized comes back as `forbidden` and does not spoil the
+ * others. Any other failure in the answer throws, with only its kind. A day on which nothing was
+ * acted on has no entry.
+ */
+export function readTraffic(
+	account: Credentials,
+	zoneIds: readonly string[],
+	range: { since: string; until: string },
+	options: FetchOptions = {},
+): Promise<Map<string, ZoneTraffic>> {
+	return readDaily(account, zoneIds, range, options, TRAFFIC_QUERY, trafficZone, (zone) => {
 		const days = new Map<string, DayRows>();
 		const rowsOf = (day: string) => {
 			const known = days.get(day);
@@ -431,19 +494,15 @@ export async function readTraffic(
 			}
 		}
 		const named = (row: NamedCount) => `${row.name}/${row.action}`;
-		out.set(id, {
-			ok: true,
-			days: [...days.entries()]
-				.sort(([a], [b]) => compare(a, b))
-				.map(([day, one]) => ({
-					day,
-					actions: merge(one.actions, (row) => `${row.action}/${row.source}`),
-					countries: top(merge(one.countries, named)),
-					hosts: top(merge(one.hosts, named)),
-				})),
-		});
-	}
-	return out;
+		return [...days.entries()]
+			.sort(([a], [b]) => compare(a, b))
+			.map(([day, one]) => ({
+				day,
+				actions: merge(one.actions, (row) => `${row.action}/${row.source}`),
+				countries: top(merge(one.countries, named)),
+				hosts: top(merge(one.hosts, named)),
+			}));
+	});
 }
 
 /**

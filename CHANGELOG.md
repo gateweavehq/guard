@@ -8,6 +8,12 @@ read its entry before updating a self-hosted copy.
 Each version's [GitHub release](https://github.com/gateweavehq/guard/releases) carries the same
 notes. Publishing a release deploys it.
 
+## [Unreleased]
+
+### Added
+
+- Guard raises a finding when at least 100 visitor requests to a zone and at least 1% of yesterday's total ended in a server error.
+
 ## [0.8.1] - 2026-12-12
 
 Guard's runtime dependencies moved to newer patch and minor versions, with the Better Auth packages

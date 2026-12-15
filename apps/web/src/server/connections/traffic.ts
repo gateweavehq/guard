@@ -1,11 +1,13 @@
 import {
 	addDays,
+	type ErrorDay,
 	type FetchOptions,
 	isMitigated,
 	listZones,
 	MAX_ZONES_PER_QUERY,
 	MITIGATED_ACTIONS,
 	type RuleTraffic,
+	readErrors,
 	readRules,
 	readTraffic,
 	type TrafficDay,
@@ -13,6 +15,7 @@ import {
 	type UpstreamFailure,
 	utcDay,
 	type Zone,
+	type ZoneErrors,
 	type ZoneTraffic,
 } from "@gateweave/guard-scan";
 import type { Database } from "../db";
@@ -20,7 +23,7 @@ import { KEPT_TRAFFIC_DAYS, type TrafficDimension } from "../db/connections-sche
 import type { PresentFinding } from "./findings";
 
 /**
- * Reading what a Cloudflare connection's zones saw of WAF and bot activity, as daily counts
+ * Daily counts of WAF and bot activity and server errors seen by visitors to each zone
  * (docs/architecture.md, "Traffic"). Counts only: nothing here asks for, keeps or logs an address, a
  * user agent, a path, a query, a ray id or an ASN (invariant 3).
  */
@@ -41,6 +44,14 @@ export const SPIKE_FACTOR = 5;
 export const SPIKE_MIN_DAYS = 3;
 /** A spike needs at least this many mitigated requests yesterday: a zone's few hundred are noise. */
 export const SPIKE_FLOOR = 500;
+
+const ERROR_FLOOR = 100;
+const ERROR_SHARE = 0.01;
+const ERROR_HIGH_SHARE = 0.05;
+export const ERROR_KIND = "edge_5xx";
+
+export const errorFingerprint = (accountId: string, zoneId: string) =>
+	`${trafficPrefix(accountId)}${ERROR_KIND}:${zoneId}`;
 
 export const SPIKE_KIND = "waf_spike";
 
@@ -191,10 +202,41 @@ export function spikeFinding(
 	};
 }
 
+export function errorFinding(
+	accountId: string,
+	zone: { id: string; name: string },
+	day: ErrorDay,
+): PresentFinding | null {
+	if (day.visits === 0) return null;
+	let errors = 0;
+	let top: ErrorDay["errors"][number] | undefined;
+	for (const row of day.errors) {
+		errors += row.count;
+		if (!top || row.count > top.count) top = row;
+	}
+	if (!top || errors < ERROR_FLOOR) return null;
+	const share = errors / day.visits;
+	if (share < ERROR_SHARE) return null;
+	const pct = (100 * share).toFixed(1);
+	return {
+		fingerprint: errorFingerprint(accountId, zone.id),
+		source: "cloudflare",
+		severity: share >= ERROR_HIGH_SHARE ? "high" : "moderate",
+		kind: ERROR_KIND,
+		subject: zone.name,
+		title: `${pct}% of visitor requests to ${zone.name} ended in a server error yesterday: ${compact(errors)} of ${compact(day.visits)}, mostly ${top.status}`,
+		url: `https://dash.cloudflare.com/${accountId}/${encodeURIComponent(zone.name)}/analytics/traffic`,
+		fixedVersion: null,
+		remediation:
+			"Check the Worker logs or the origin for these status codes. Cache misses are not counted here: only requests that reached a visitor are.",
+		remediationKey: null,
+	};
+}
+
 export interface TrafficRead {
 	/** `ok`, or why no zone could be read. A zone that failed alone says so in its own row. */
 	outcome: "ok" | UpstreamFailure;
-	/** The spike findings of zones that were judged. */
+	/** The traffic findings of zones that were judged. */
 	findings: PresentFinding[];
 	/**
 	 * Fingerprint prefixes whose findings this scan could not judge, so that they stay as they are,
@@ -267,8 +309,8 @@ const MITIGATED_SQL = MITIGATED_ACTIONS.map((action) => `'${action}'`).join(", "
 /**
  * Reads the traffic of a Cloudflare connection: lists its active zones, reads the full UTC days
  * not stored yet (yesterday and back to {@link READ_DAYS} days ago; today is incomplete and is
- * never stored), reads yesterday's rules for the busiest zones, judges each zone for a spike and
- * returns the statements that store it all. Nothing here fails the scan: what went wrong comes
+ * never stored), reads yesterday's rules for the busiest zones, judges spikes and server errors and
+ * returns the statements that store the WAF counts. Nothing here fails the scan: what went wrong comes
  * back as an outcome, in the zone's row, and in the findings it keeps open.
  */
 export async function readConnectionTraffic(
@@ -337,7 +379,7 @@ export async function readConnectionTraffic(
 		zones.filter((zone) => needs.has(zone.id)),
 		MAX_ZONES_PER_QUERY,
 	);
-	await inParallel(batches, PARALLEL, async (batch) => {
+	const readCounts = async (batch: Zone[]) => {
 		// Days sort as text, so the first of them is the earliest any zone of the batch needs.
 		const since = batch.map((zone) => needs.get(zone.id) ?? yesterday).sort()[0] ?? yesterday;
 		let answered: Map<string, ZoneTraffic>;
@@ -366,7 +408,29 @@ export async function readConnectionTraffic(
 				);
 			}
 		}
-	});
+	};
+
+	// Visitor counts live only in the finding, so even a zone with stored WAF counts needs a read.
+	const errors = new Map<string, ZoneErrors>();
+	const readVisitorErrors = async (batch: Zone[]) => {
+		try {
+			const answered = await readErrors(
+				account,
+				batch.map((zone) => zone.id),
+				{ since: yesterday, until: today },
+				options,
+			);
+			for (const [id, result] of answered) errors.set(id, result);
+		} catch (error) {
+			// A failed batch leaves its zones unanswered, so only their server error findings are held.
+			failureOf(error);
+		}
+	};
+	const jobs = [
+		...batches.map((batch) => () => readCounts(batch)),
+		...chunks(zones, MAX_ZONES_PER_QUERY).map((batch) => () => readVisitorErrors(batch)),
+	];
+	await inParallel(jobs, PARALLEL, (run) => run());
 
 	const rows: TrafficRow[] = [];
 	for (const [zoneId, days] of fresh) {
@@ -402,6 +466,13 @@ export async function readConnectionTraffic(
 	const findings: PresentFinding[] = [];
 	const kept: string[] = [];
 	for (const zone of zones) {
+		const result = errors.get(zone.id);
+		if (!result?.ok) kept.push(errorFingerprint(connection.target, zone.id));
+		else {
+			const day = result.days.find((one) => one.day === yesterday);
+			const found = day && errorFinding(connection.target, zone, day);
+			if (found) findings.push(found);
+		}
 		if (failures.has(zone.id)) {
 			kept.push(spikeFingerprint(connection.target, zone.id));
 			continue;
@@ -491,9 +562,7 @@ export async function readConnectionTraffic(
 	return {
 		outcome,
 		findings,
-		// Every zone that failed keeps its own spike finding; a failure of all of them, or of the
-		// listing, keeps all of them.
-		held: outcome === "ok" ? kept : held,
+		held: kept,
 		retry: [...failures.values()].some(retryable),
 		statements,
 		zones,
