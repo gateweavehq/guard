@@ -75,6 +75,13 @@ const TEXT = {
 		unavailable: "Traffic: Cloudflare could not be reached. Guard tries again within the hour.",
 		invalid_response: "Traffic: Cloudflare answered in a way Guard does not understand.",
 	} satisfies Record<string, string>,
+	tokensProblem: {
+		forbidden:
+			"API tokens: Account API Tokens › Read is missing, so this check is off. Add it to the token to see API tokens that never expire or are no longer used.",
+		unauthorized: "API tokens: Cloudflare refused the token, so this check is off.",
+		other:
+			"API tokens: the list could not be read this time. Findings about them stay as they were until the next scan.",
+	},
 	scanNow: "Scan now",
 	enableImpact: "Enable credential impact reports",
 	disableImpact: "Disable credential impact reports",
@@ -224,6 +231,13 @@ function ConnectionRow({
 			? ((TEXT.trafficProblem as Record<string, string>)[trafficOutcome] ??
 				TEXT.trafficProblem.invalid_response)
 			: null;
+	const tokensOutcome = connection.tokensOutcome;
+	const tokensProblem =
+		tokensOutcome === null || tokensOutcome === "ok"
+			? null
+			: tokensOutcome === "forbidden" || tokensOutcome === "unauthorized"
+				? TEXT.tokensProblem[tokensOutcome]
+				: TEXT.tokensProblem.other;
 	const outcomeText =
 		outcome === null
 			? TEXT.neverScanned
@@ -310,6 +324,7 @@ function ConnectionRow({
 						{trafficProblem}
 					</p>
 				)}
+				{tokensProblem && <p className="text-muted-foreground">{tokensProblem}</p>}
 				<p className="text-muted-foreground">
 					{connection.lastScanAt !== null && (
 						<span title={formatDateTime(connection.lastScanAt)}>

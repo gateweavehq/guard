@@ -81,6 +81,12 @@ export const connection = sqliteTable(
 		 * Analytics › Read still has its Security Insights scanned. Null until a scan has run.
 		 */
 		trafficOutcome: text("traffic_outcome"),
+		/**
+		 * How the last read of the account's own API tokens went, for a Cloudflare connection: `ok`, or
+		 * a failure kind of `UpstreamFailure`; `forbidden` means Account API Tokens › Read is missing,
+		 * so that check is off. Kept apart from `last_scan_outcome`, as traffic is. Null until a scan.
+		 */
+		tokensOutcome: text("tokens_outcome"),
 	},
 	(table) => [
 		uniqueIndex("connection_target_unique").on(table.organizationId, table.kind, table.target),

@@ -81,6 +81,7 @@ async function viewsOf(workspaceId: string, only?: string): Promise<ConnectionVi
 			lastScanOutcome: connection.lastScanOutcome,
 			nextScanAt: connection.nextScanAt,
 			trafficOutcome: connection.trafficOutcome,
+			tokensOutcome: connection.tokensOutcome,
 			githubRepositoryId: connection.githubRepositoryId,
 			impactEnabled: pilot
 				? sql<number>`EXISTS (
@@ -150,6 +151,7 @@ export async function connectionRefs(member: Acting) {
 			lastScanOutcome: connection.lastScanOutcome,
 			nextScanAt: connection.nextScanAt,
 			trafficOutcome: connection.trafficOutcome,
+			tokensOutcome: connection.tokensOutcome,
 		})
 		.from(connection)
 		.where(eq(connection.organizationId, member.membership.workspaceId))

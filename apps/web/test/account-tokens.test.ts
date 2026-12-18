@@ -95,6 +95,52 @@ describe("the account's API tokens", () => {
 		fake.apiTokens = [apiToken("forever")];
 		await world.scanDue([connection.id]);
 		expect((await open())[0]?.resolved_at).not.toBeNull();
+		const closed = (await open())[0];
+
+		// Its expiry taken away again, the same finding opens again: one row, never a second.
+		fake.apiTokens = [apiToken("forever", { expires_on: null })];
+		await world.scanDue([connection.id]);
+		const reopened = await open();
+		expect(reopened).toHaveLength(1);
+		expect(reopened[0]).toMatchObject({
+			id: closed?.id,
+			fingerprint: closed?.fingerprint,
+			kind: "api_token_no_expiry",
+			resolved_at: null,
+		});
+	});
+
+	it("keeps findings open when the list is short of its count, and reads on past a short page", async () => {
+		const account = nextAccount();
+		const token = cloudflareToken(72);
+		const fake = world.upstream.addAccount(account, token);
+		fake.apiTokens = [apiToken("forever", { expires_on: null })];
+		const { connection } = await world.connectCloudflare(account, token);
+		const open = async () =>
+			(await world.findingRows(connection.id)).filter(
+				(row) => row.kind.startsWith("api_token") && row.resolved_at === null,
+			);
+		expect(await open()).toHaveLength(1);
+
+		// A malformed date judges nothing: the finding is neither closed nor joined by a false one.
+		fake.apiTokens = [
+			apiToken("forever", { expires_on: "soon" }),
+			apiToken("fresh", { last_used_on: "yesterday" }),
+		];
+		await world.scanDue([connection.id]);
+		expect((await open()).map((row) => row.subject)).toEqual(["API token forever"]);
+		expect(await world.tokensOutcome(connection.id)).toBe("invalid_response");
+	});
+
+	it("records that the check is off, and says so on the connection page", async () => {
+		const account = nextAccount();
+		const token = cloudflareToken(73);
+		world.upstream.addAccount(account, token);
+		const { connection, scan } = await world.connectCloudflare(account, token);
+		expect(scan.outcome).toBe("ok");
+		expect(await world.tokensOutcome(connection.id)).toBe("forbidden");
+		const page = await world.page(`/${world.slug}/connections`);
+		expect(page.text).toContain("Account API Tokens › Read is missing, so this check is off");
 	});
 
 	it("says nothing of tokens when the token may not list them", async () => {

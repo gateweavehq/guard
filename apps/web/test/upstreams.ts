@@ -454,13 +454,16 @@ export function startUpstreams() {
 		const url = new URL(request.url);
 		const page = Number(url.searchParams.get("page") ?? "1");
 		const perPage = Number(url.searchParams.get("per_page") ?? "20");
+		const result = account.apiTokens.slice((page - 1) * perPage, page * perPage);
 		return Response.json({
 			success: true,
-			result: account.apiTokens.slice((page - 1) * perPage, page * perPage),
+			result,
+			// As the API documents it: the count of the whole list, not of pages.
 			result_info: {
 				page,
 				per_page: perPage,
-				total_pages: Math.max(1, Math.ceil(account.apiTokens.length / perPage)),
+				count: result.length,
+				total_count: account.apiTokens.length,
 			},
 		});
 	}

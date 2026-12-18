@@ -272,8 +272,16 @@ of a Cloudflare connection with `GET /accounts/{id}/tokens` (`packages/scan/src/
 
 They need **Account › Account API Tokens › Read**, which is optional. Without it, or when the list
 fails or a page of it does, this part of the scan judges nothing: its findings are neither made nor
-closed (held, as Traffic's are), and the rest of the scan goes on. Only account-owned tokens are
-listed; a user's own tokens need a user token, which Guard does not ask for.
+closed (held, as Traffic's are), and the rest of the scan goes on. How the last read went is kept in
+`connection.tokens_outcome`, and the connections page says when the permission is missing and the
+check is off. Only account-owned tokens are listed; a user's own tokens need a user token, which
+Guard does not ask for.
+
+The list is read to the end its `result_info.total_count` names, page by page, and a page shorter
+than asked for is not taken for the last one. A list without that count, whose pages do not add up
+to it or whose count changes between pages, a status Guard does not know, or a malformed date fails
+the read, and is held like any other failure: a date read as missing would say a token never
+expires or was never used.
 
 **What is kept of a token is its id, status and dates.** Its name (a person's words, which can say
 what it is for), `policies`, `condition` (IP lists), `creator_email_at_creation` and

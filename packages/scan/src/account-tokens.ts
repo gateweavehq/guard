@@ -31,25 +31,32 @@ export interface AccountToken {
 	readonly lastUsedOn: string | null;
 }
 
-const time = z.string().datetime({ offset: true }).nullish().catch(null);
+// A malformed date is not read as a missing one: "missing" means never expires or never used, which
+// would be a finding the account did nothing to earn. It fails the list instead, and the findings
+// already open stay open.
+const time = z.string().datetime({ offset: true }).nullish();
+
+/**
+ * One token as it crosses the boundary. Only these keys: zod drops the rest, names, policies,
+ * conditions, emails and token parts included. Exported for the test that holds it to that.
+ */
+export const accountTokenRecord = z.object({
+	id: z.string().min(1).max(64),
+	// A status Cloudflare adds later is not taken for "disabled", which would close what is open.
+	status: z.enum(["active", "disabled", "expired"]),
+	issued_on: time,
+	expires_on: time,
+	last_used_on: time,
+});
 
 const tokensResponse = z.object({
 	success: z.literal(true),
-	result: z.array(
-		// Only these keys: zod drops the rest, names, policies, conditions, emails and token parts included.
-		z.object({
-			id: z.string().min(1).max(64),
-			status: z.enum(["active", "disabled", "expired"]).catch("disabled"),
-			issued_on: time,
-			expires_on: time,
-			last_used_on: time,
-		}),
-	),
-	result_info: z
-		.object({ total_pages: z.number().int().nonnegative().optional() })
-		.partial()
-		.nullish()
-		.catch(null),
+	result: z.array(accountTokenRecord),
+	// What the list says of its own size. Without it, a short page cannot be told from the last one.
+	result_info: z.object({
+		per_page: z.number().int().positive(),
+		total_count: z.number().int().nonnegative(),
+	}),
 });
 
 /** Every API token the account owns, active or not, expired ones included. */
@@ -61,14 +68,9 @@ export async function listAccountTokens(
 		throw new UpstreamError("cloudflare", "not_found", "That is not a Cloudflare account id");
 	}
 	const tokens: AccountToken[] = [];
+	let total: number | undefined;
 	for (let page = 1; ; page++) {
-		if (page > MAX_PAGES) {
-			throw new UpstreamError(
-				"cloudflare",
-				"invalid_response",
-				"cloudflare kept sending more pages",
-			);
-		}
+		if (page > MAX_PAGES) throw inconsistent("cloudflare kept sending more pages");
 		const url = new URL(
 			`${apiBase(options, "cloudflare", CLOUDFLARE_API)}/accounts/${account.accountId}/tokens`,
 		);
@@ -82,6 +84,13 @@ export async function listAccountTokens(
 			options,
 		);
 		const body = await readJson("cloudflare", response, tokensResponse);
+		const info = body.result_info;
+		// The count is read once: a list that changes size while it is read is read again next scan,
+		// rather than judged from pages that disagree.
+		total ??= info.total_count;
+		if (info.total_count !== total || body.result.length > info.per_page) {
+			throw inconsistent("cloudflare's token pages disagree with each other");
+		}
 		for (const item of body.result) {
 			tokens.push({
 				id: item.id,
@@ -91,7 +100,14 @@ export async function listAccountTokens(
 				lastUsedOn: item.last_used_on ?? null,
 			});
 		}
-		const pages = body.result_info?.total_pages;
-		if (body.result.length < PER_PAGE || (pages !== undefined && page >= pages)) return tokens;
+		// A page shorter than asked for is not the end: only the count is.
+		if (tokens.length === total) return tokens;
+		if (tokens.length > total || body.result.length === 0) {
+			throw inconsistent("cloudflare's token pages do not add up to its count");
+		}
 	}
+}
+
+function inconsistent(message: string): UpstreamError {
+	return new UpstreamError("cloudflare", "invalid_response", message);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listAccountTokens } from "../src/account-tokens";
+import { accountTokenRecord, listAccountTokens } from "../src/account-tokens";
 import { UpstreamError } from "../src/errors";
 import { fakeFetch, json } from "./fake-fetch";
 
@@ -31,7 +31,7 @@ describe("listAccountTokens", () => {
 			json({
 				success: true,
 				result: [record("t1"), record("t2", { expires_on: "2027-01-01T00:00:00Z" })],
-				result_info: { page: 1, total_pages: 1 },
+				result_info: { page: 1, per_page: 50, count: 2, total_count: 2 },
 			}),
 		);
 		const tokens = await listAccountTokens(credentials, { fetch });
@@ -78,7 +78,7 @@ describe("listAccountTokens", () => {
 			return json({
 				success: true,
 				result: n === 1 ? page(1, 50) : page(2, 3),
-				result_info: { page: n, total_pages: 2 },
+				result_info: { page: n, per_page: 50, count: n === 1 ? 50 : 3, total_count: 53 },
 			});
 		});
 		const tokens = await listAccountTokens(credentials, { fetch });
@@ -87,13 +87,134 @@ describe("listAccountTokens", () => {
 		expect(requests).toHaveLength(2);
 	});
 
+	it("drops every field but the five it needs at the boundary itself", () => {
+		// Held to the parsed object, not to what the list makes of it: a schema that let `policies`,
+		// `condition` or the creator's email through would fail here even if nothing used them yet.
+		const parsed = accountTokenRecord.parse(record("t1", { expires_on: null }));
+		expect(Object.keys(parsed).sort()).toEqual([
+			"expires_on",
+			"id",
+			"issued_on",
+			"last_used_on",
+			"status",
+		]);
+	});
+
+	it("reads on past a short page, until the count says the list is done", async () => {
+		const { fetch, requests } = fakeFetch((request) => {
+			const n = Number(new URL(request.url).searchParams.get("page"));
+			return json({
+				success: true,
+				// Fewer than asked for on the first page, and the active token on the second.
+				result:
+					n === 1
+						? [record("old", { status: "expired" })]
+						: [record("live", { last_used_on: null })],
+				result_info: { page: n, per_page: 50, count: 1, total_count: 2 },
+			});
+		});
+		const tokens = await listAccountTokens(credentials, { fetch });
+		expect(tokens.map((token) => token.id)).toEqual(["old", "live"]);
+		expect(tokens[1]).toMatchObject({ status: "active", lastUsedOn: null });
+		expect(requests).toHaveLength(2);
+	});
+
+	it.each([
+		["no result_info", undefined],
+		["no total_count", { page: 1, per_page: 50, count: 1 }],
+		["no per_page", { page: 1, count: 1, total_count: 1 }],
+	])("fails rather than guess where the list ends with %s", async (_, info) => {
+		const { fetch } = fakeFetch(() =>
+			json({ success: true, result: [record("t1")], result_info: info }),
+		);
+		await expect(listAccountTokens(credentials, { fetch })).rejects.toMatchObject({
+			failure: "invalid_response",
+		});
+	});
+
+	it("fails when the pages do not add up to the count", async () => {
+		const { fetch } = fakeFetch((request) => {
+			const n = Number(new URL(request.url).searchParams.get("page"));
+			return json({
+				success: true,
+				// The count says three; the second page is empty, so the list ends one short.
+				result: n === 1 ? [record("a"), record("b")] : [],
+				result_info: { page: n, per_page: 50, count: n === 1 ? 2 : 0, total_count: 3 },
+			});
+		});
+		await expect(listAccountTokens(credentials, { fetch })).rejects.toMatchObject({
+			failure: "invalid_response",
+		});
+	});
+
+	it("fails when the count changes between pages", async () => {
+		const { fetch } = fakeFetch((request) => {
+			const n = Number(new URL(request.url).searchParams.get("page"));
+			return json({
+				success: true,
+				result: [record(`p${n}`)],
+				result_info: { page: n, per_page: 50, count: 1, total_count: n === 1 ? 3 : 2 },
+			});
+		});
+		await expect(listAccountTokens(credentials, { fetch })).rejects.toMatchObject({
+			failure: "invalid_response",
+		});
+	});
+
+	it.each([
+		["expires_on", "next year"],
+		["last_used_on", "2026-13-45T99:00:00Z"],
+		["issued_on", 1735689600],
+	])("fails on a malformed %s rather than read it as missing", async (field, value) => {
+		const { fetch } = fakeFetch(() =>
+			json({
+				success: true,
+				result: [record("t1", { [field]: value })],
+				result_info: { page: 1, per_page: 50, count: 1, total_count: 1 },
+			}),
+		);
+		await expect(listAccountTokens(credentials, { fetch })).rejects.toMatchObject({
+			failure: "invalid_response",
+		});
+	});
+
+	it("reads a null date and a missing one as missing", async () => {
+		const withNull = record("nulls", { expires_on: null, last_used_on: null });
+		const { last_used_on: _, ...omitted } = record("omitted");
+		const { fetch } = fakeFetch(() =>
+			json({
+				success: true,
+				result: [withNull, omitted],
+				result_info: { page: 1, per_page: 50, count: 2, total_count: 2 },
+			}),
+		);
+		const tokens = await listAccountTokens(credentials, { fetch });
+		expect(tokens).toEqual([
+			expect.objectContaining({ id: "nulls", expiresOn: null, lastUsedOn: null }),
+			expect.objectContaining({ id: "omitted", expiresOn: null, lastUsedOn: null }),
+		]);
+	});
+
+	it("fails on a status it does not know rather than take it for disabled", async () => {
+		const { fetch } = fakeFetch(() =>
+			json({
+				success: true,
+				result: [record("t1", { status: "suspended" })],
+				result_info: { page: 1, per_page: 50, count: 1, total_count: 1 },
+			}),
+		);
+		await expect(listAccountTokens(credentials, { fetch })).rejects.toMatchObject({
+			failure: "invalid_response",
+		});
+	});
+
 	it("fails rather than return part of the list when a later page fails", async () => {
 		const { fetch } = fakeFetch((request) =>
 			new URL(request.url).searchParams.get("page") === "1"
 				? json({
 						success: true,
 						result: Array.from({ length: 50 }, (_, at) => record(`p1-${at}`)),
-						result_info: { page: 1, total_pages: 2 },
+						result_info: { page: 1, per_page: 50, count: 50, total_count: 51 },
 					})
 				: json({ success: false }, { status: 503 }),
 		);

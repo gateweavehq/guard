@@ -177,6 +177,14 @@ export class World {
 		return row?.traffic_outcome ?? null;
 	}
 
+	async tokensOutcome(connectionId: string) {
+		const row = await this.guard.db
+			.prepare("SELECT tokens_outcome FROM connection WHERE id = ?1")
+			.bind(connectionId)
+			.first<{ tokens_outcome: string | null }>();
+		return row?.tokens_outcome ?? null;
+	}
+
 	async protection(person: Person = this.owner, slug = this.slug) {
 		const response = await this.guard.fetch(`${origin}/api/protection/${slug}`, {
 			headers: person.headers,
