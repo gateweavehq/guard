@@ -13,6 +13,7 @@ import { raisedAtFor } from "../notifications/rules";
 import { isSealer, sealerFor } from "../secrets";
 import type { SecretsKeySettings } from "../secrets-key";
 import { reportAfterChange } from "../track/report";
+import { readConnectionTokens, type TokensRead } from "./account-tokens";
 import { CLOUDFLARE_SCAN_WAIT, cloudflareScanFirst } from "./cloudflare-scan";
 import { dependencyFindings, insightFindings, type PresentFinding } from "./findings";
 import { type ProtectionRead, readConnectionProtection, unstoredProtection } from "./protection";
@@ -123,6 +124,8 @@ interface Seen {
 	traffic: TrafficRead | null;
 	/** What the protection read did, for a Cloudflare connection. */
 	protection: ProtectionRead | null;
+	/** How reading the account's API tokens went, for a Cloudflare connection. */
+	tokensOutcome?: TokensRead["outcome"] | null;
 }
 
 /** Reads what the connection can see, and returns what is wrong there now. */
@@ -136,6 +139,9 @@ async function read(
 	if (connection.kind === "cloudflare") {
 		const insights = await listInsights({ accountId: connection.target, token }, options);
 		const findings = await insightFindings(connection.target, insights);
+		// The account's own API tokens come next and never fail the rest: without the optional
+		// permission to list them, their findings are neither made nor closed.
+		const tokens = await readConnectionTokens(connection.target, token, options, now);
 		// Traffic comes after Insights and never fails them: a token without Analytics › Read still
 		// has its insights scanned, and says what it lacks.
 		let traffic: TrafficRead;
@@ -160,7 +166,15 @@ async function read(
 			console.error(`scan: protection ${error instanceof Error ? error.name : "failure"}`);
 			protection = unstoredProtection();
 		}
-		return { findings, unjudged: [], partial: false, held: [], traffic, protection };
+		return {
+			findings: [...findings, ...tokens.findings],
+			unjudged: [],
+			partial: false,
+			held: tokens.held,
+			traffic,
+			protection,
+			tokensOutcome: tokens.outcome,
+		};
 	}
 	const name = parseRepositoryName(connection.target);
 	if (!name) throw new UpstreamError("github", "not_found", "That is not a repository name");
@@ -493,7 +507,7 @@ async function apply(
 		db.$client
 			.prepare(
 				`UPDATE connection SET last_scan_at = ?1, last_scan_outcome = 'ok', next_scan_at = ?2,
-					scan_started_at = NULL, traffic_outcome = ?3 WHERE id = ?4`,
+					scan_started_at = NULL, traffic_outcome = ?3, tokens_outcome = ?4 WHERE id = ?5`,
 			)
 			.bind(
 				finished,
@@ -503,6 +517,7 @@ async function apply(
 					(seen.traffic?.retry ?? false) || (seen.protection?.retry ?? false),
 				),
 				seen.traffic?.outcome ?? null,
+				seen.tokensOutcome ?? null,
 				connection.id,
 			),
 		...insertScan(db, connection.id, startedAt, result),

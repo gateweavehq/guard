@@ -122,6 +122,11 @@ export interface ConnectionView {
 	 * Null for a repository, and until the first scan has run.
 	 */
 	trafficOutcome: string | null;
+	/**
+	 * How reading the account's own API tokens went, for a Cloudflare connection: `ok` or a failure
+	 * kind. Null for a repository, and until the first scan has run.
+	 */
+	tokensOutcome: string | null;
 }
 
 export interface ConnectionsPage {

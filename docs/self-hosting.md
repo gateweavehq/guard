@@ -255,7 +255,9 @@ while its Security Insights are still scanned. Connecting checks the Analytics p
 account's first active zone. Three more read permissions are optional, for the Protection page, all on all zones:
 Zone › WAF › Read (custom, managed and rate limiting rules), Zone › Bot Management › Read (Bot Fight
 Mode) and Zone › Zone Settings › Read (Under Attack mode). Without one, Protection says which is missing
-and the rest still works. A scan costs Cloudflare five more requests a zone; on Workers Paid
+and the rest still works. One more is optional for the account: Account › Account API Tokens › Read,
+for findings about its API tokens that never expire or are no longer used; Guard keeps only their
+ids and dates. A scan costs Cloudflare five more requests a zone; on Workers Paid
 (10,000 subrequests an invocation) that is no limit for an account of a few hundred zones, but on the
 Free plan's 50 only a few zones fit. Guard never reads or stores a rule's expression, which can hold
 secrets. Guard stores those counts per day and zone for 90 days, and never an
