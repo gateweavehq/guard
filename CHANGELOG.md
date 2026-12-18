@@ -12,7 +12,7 @@ notes. Publishing a release deploys it.
 
 ## [0.9.0] - 2026-12-18
 
-"Scan now" asks Cloudflare to run its own scan first, so a fix shows up within minutes instead of
+"Scan now" asks Cloudflare to run its own scan first, so a fix can show up within minutes instead of
 at Cloudflare's next scheduled refresh, and Guard raises a finding when a zone's visitors meet
 server errors. There is no migration in this release.
 
