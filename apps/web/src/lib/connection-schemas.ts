@@ -251,13 +251,51 @@ export interface TrafficPage {
 	connections: TrafficConnectionView[];
 }
 
+/** Cloudflare's on-demand scans for an account: 5 in a rolling 24 hours, as Cloudflare counts them. */
+export interface CloudflareScanQuotaView {
+	limit: number;
+	used: number;
+	available: number;
+	/** When the next may start, as an ISO date: now while some are left, null when unknown. */
+	nextAt: string | null;
+}
+
+/**
+ * What came of asking Cloudflare to scan the account before "Scan now" read it. `completed`: its
+ * scan finished, so the read includes fixes made since Cloudflare last looked. `running`: it had
+ * not finished when Guard stopped waiting, so the read may not yet. `needs_permission`: the token
+ * may not start one. `quota_spent`: the account's 5 for the last 24 hours are used. `failed`:
+ * Cloudflare could not be asked. `unconfirmed`: Guard asked, but could not see how it went, since
+ * a look failed or the time ran out. In every case but `completed`, Guard read the insights as
+ * they were.
+ */
+export type CloudflareScanState =
+	| "completed"
+	| "running"
+	| "needs_permission"
+	| "quota_spent"
+	| "failed"
+	| "unconfirmed";
+
+export interface CloudflareScanView {
+	state: CloudflareScanState;
+	/** Null when no read after the last thing spent says it, rather than a count from before. */
+	quota: CloudflareScanQuotaView | null;
+}
+
 /** A scan's result, as the page that asked for it shows it. */
 export interface ScanSummary {
 	outcome: string;
 	found: number;
 	added: number;
 	resolved: number;
+	/** For "Scan now" of a Cloudflare account only: Cloudflare's own scan, started first. */
+	cloudflareScan?: CloudflareScanView;
 }
+
+/** Where a person reads how to let Guard start Cloudflare's own scan. */
+export const CLOUDFLARE_SCAN_DOCS =
+	"https://github.com/gateweavehq/guard/blob/main/docs/architecture.md#scan-now-and-cloudflares-own-scan";
 
 /**
  * What came of the scan that follows connecting or replacing a token: `recorded` with a summary,

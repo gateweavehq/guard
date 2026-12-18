@@ -6,12 +6,14 @@ import {
 	UpstreamError,
 	type UpstreamFailure,
 } from "@gateweave/guard-scan";
+import type { CloudflareScanView } from "../../lib/connection-schemas";
 import type { Database } from "../db";
 import { KEPT_SCANS } from "../db/connections-schema";
 import { raisedAtFor } from "../notifications/rules";
 import { isSealer, sealerFor } from "../secrets";
 import type { SecretsKeySettings } from "../secrets-key";
 import { reportAfterChange } from "../track/report";
+import { CLOUDFLARE_SCAN_WAIT, cloudflareScanFirst } from "./cloudflare-scan";
 import { dependencyFindings, insightFindings, type PresentFinding } from "./findings";
 import { type ProtectionRead, readConnectionProtection, unstoredProtection } from "./protection";
 import { tokenPlace } from "./tokens";
@@ -38,6 +40,8 @@ export interface ScanResult {
 	found: number;
 	added: number;
 	resolved: number;
+	/** Cloudflare's own scan, when this scan asked for one first. */
+	cloudflareScan?: CloudflareScanView;
 }
 
 /**
@@ -210,9 +214,13 @@ interface Known {
 export async function runScan(
 	deps: ScanDeps,
 	connectionId: string,
-	{ onlyDue = false, now = Date.now() }: { onlyDue?: boolean; now?: number } = {},
+	{
+		onlyDue = false,
+		now = Date.now(),
+		startCloudflareScan = false,
+	}: { onlyDue?: boolean; now?: number; startCloudflareScan?: boolean } = {},
 ): Promise<ScanRun> {
-	const result = await scanConnection(deps, connectionId, onlyDue, now);
+	const result = await scanConnection(deps, connectionId, onlyDue, now, startCloudflareScan);
 	if (result.state === "recorded")
 		await reportAfterChange(deps.db, deps.settings, connectionId, now);
 	return result;
@@ -223,6 +231,7 @@ async function scanConnection(
 	connectionId: string,
 	onlyDue: boolean,
 	now: number,
+	startCloudflareScan: boolean,
 ): Promise<ScanRun> {
 	const { db } = deps;
 	const connection = await claim(db, connectionId, now, onlyDue);
@@ -230,6 +239,7 @@ async function scanConnection(
 
 	let seen: Seen | null = null;
 	let failure: ScanOutcome | null = null;
+	let cloudflareScan: CloudflareScanView | undefined;
 	try {
 		const sealer = await sealerFor(deps.settings, connection.organization_id);
 		let token: string | null = null;
@@ -241,7 +251,18 @@ async function scanConnection(
 			}
 		}
 		if (token === null) failure = "unreadable";
-		else seen = await read(deps, connection, token, now);
+		else {
+			// Only "Scan now" asks: the daily scans read the insights as Cloudflare last left them,
+			// and never spend the account's on-demand scans.
+			if (startCloudflareScan && connection.kind === "cloudflare") {
+				cloudflareScan = await cloudflareScanFirst(
+					{ accountId: connection.target, token },
+					fetchOptions(deps.settings),
+					CLOUDFLARE_SCAN_WAIT,
+				);
+			}
+			seen = await read(deps, connection, token, now);
+		}
 	} catch (error) {
 		failure = outcomeOf(error);
 	}
@@ -254,7 +275,10 @@ async function scanConnection(
 				added: 0,
 				resolved: 0,
 			});
-			return { state: "recorded", result };
+			return {
+				state: "recorded",
+				result: { ...result, ...(cloudflareScan && { cloudflareScan }) },
+			};
 		}
 		const result = await apply(
 			db,
@@ -262,7 +286,7 @@ async function scanConnection(
 			await withProtection(db, await withTraffic(db, connection, seen)),
 			now,
 		);
-		return { state: "recorded", result };
+		return { state: "recorded", result: { ...result, ...(cloudflareScan && { cloudflareScan }) } };
 	} catch (error) {
 		// The connection may have been removed while this scan ran, or D1 failed. Either way
 		// nothing was written, since each is one batch.

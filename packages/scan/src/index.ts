@@ -11,6 +11,7 @@ export * from "./errors";
 export * from "./fingerprint";
 export * from "./github";
 export type { FetchOptions } from "./http";
+export * from "./insight-scans";
 export * from "./lockfiles";
 export * from "./osv";
 export * from "./protection";

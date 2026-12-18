@@ -1034,6 +1034,141 @@ describe("Scan now", () => {
 	});
 });
 
+describe("Scan now and Cloudflare's own scan", () => {
+	type Scanned = {
+		scan: {
+			outcome: string;
+			found: number;
+			cloudflareScan?: {
+				state: string;
+				quota: { limit: number; used: number; available: number; nextAt: string | null } | null;
+			};
+		};
+	};
+	let world: World;
+	let accounts = 0;
+	beforeAll(async () => {
+		world = await startWorld();
+	});
+	afterAll(async () => {
+		await world?.dispose();
+	});
+
+	/** A connected account of its own, since "Scan now" waits five minutes per connection. */
+	async function connected() {
+		accounts++;
+		const accountId = accounts.toString(16).padStart(32, "a");
+		const token = cloudflareToken(100 + accounts);
+		const account = world.upstream.addAccount(accountId, token, [
+			insight("i1", "hsts_not_enabled"),
+		]);
+		const { connection } = await world.connectCloudflare(accountId, token);
+		const scanNow = () => world.act<Scanned>(world.owner, { action: "scan", id: connection.id });
+		return { account, scanNow };
+	}
+
+	it("starts Cloudflare's scan, waits for it, then reads, and says what is left", async () => {
+		const { account, scanNow } = await connected();
+		// Connecting scanned the account, without spending one of its on-demand scans.
+		expect(account.insightScans.starts).toBe(0);
+
+		// The fix Cloudflare's own scan finds is what the read after it shows.
+		account.insights = [];
+		const { status, body } = await scanNow();
+		expect(status).toBe(200);
+		expect(body.scan).toMatchObject({ outcome: "ok", found: 0 });
+		expect(body.scan.cloudflareScan).toEqual({
+			state: "completed",
+			quota: { limit: 5, used: 1, available: 4, nextAt: expect.any(String) },
+		});
+		expect(account.insightScans.starts).toBe(1);
+		// Cloudflare's scan was started before the insights were read.
+		const insights = `/client/v4/accounts/${accounts.toString(16).padStart(32, "a")}/security-center/insights`;
+		const seen = world.upstream.seen;
+		const started = seen.findLastIndex(
+			(one) => one.method === "POST" && one.path === `${insights}/scans`,
+		);
+		const read = seen.findLastIndex((one) => one.method === "GET" && one.path === insights);
+		expect(started).toBeGreaterThan(-1);
+		expect(read).toBeGreaterThan(started);
+	});
+
+	it("waits for a scan already running rather than spending another", async () => {
+		const { account, scanNow } = await connected();
+		account.insightScans.used = 1;
+		account.insightScans.scans = [
+			{
+				scan_id: "from-the-dashboard",
+				started_at: new Date().toISOString(),
+				status: "in_progress",
+			},
+		];
+		const { body } = await scanNow();
+		expect(body.scan.cloudflareScan?.state).toBe("completed");
+		expect(account.insightScans.starts).toBe(0);
+		expect(account.insightScans.used).toBe(1);
+	});
+
+	it("says the token may not start one, and still reads the insights", async () => {
+		const { account, scanNow } = await connected();
+		account.insightScans.mayStart = false;
+		const { status, body } = await scanNow();
+		expect(status).toBe(200);
+		expect(body.scan).toMatchObject({ outcome: "ok", found: 1 });
+		expect(body.scan.cloudflareScan).toEqual({
+			state: "needs_permission",
+			quota: { limit: 5, used: 0, available: 5, nextAt: expect.any(String) },
+		});
+		expect(account.insightScans.starts).toBe(1);
+	});
+
+	it("starts nothing when the list says the quota is spent, and says when the next may", async () => {
+		const { account, scanNow } = await connected();
+		const hour = 60 * 60 * 1000;
+		account.insightScans.used = 5;
+		account.insightScans.scans = [1, 2, 3, 4, 20].map((hoursAgo) => ({
+			scan_id: `s${hoursAgo}`,
+			started_at: new Date(Date.now() - hoursAgo * hour).toISOString(),
+			status: "completed" as const,
+		}));
+		const { body } = await scanNow();
+		expect(body.scan).toMatchObject({ outcome: "ok", found: 1 });
+		expect(body.scan.cloudflareScan?.state).toBe("quota_spent");
+		expect(body.scan.cloudflareScan?.quota).toMatchObject({ used: 5, available: 0 });
+		const nextAt = Date.parse(body.scan.cloudflareScan?.quota?.nextAt ?? "");
+		// The scan from 20 hours ago leaves the window in about 4 hours.
+		expect(Math.abs(nextAt - (Date.now() + 4 * hour))).toBeLessThan(5 * 60 * 1000);
+		expect(account.insightScans.starts).toBe(0);
+	});
+
+	it("takes Cloudflare's 429 as the quota and never asks again", async () => {
+		const { account, scanNow } = await connected();
+		account.insightScans.mayList = false;
+		account.insightScans.used = 5;
+		const { body } = await scanNow();
+		expect(body.scan).toMatchObject({ outcome: "ok", found: 1 });
+		expect(body.scan.cloudflareScan).toEqual({ state: "quota_spent", quota: null });
+		expect(account.insightScans.starts).toBe(1);
+	});
+
+	it("says Cloudflare could not be asked when the start fails, and reads all the same", async () => {
+		const { account, scanNow } = await connected();
+		account.insightScans.startStatus = 500;
+		const { body } = await scanNow();
+		expect(body.scan).toMatchObject({ outcome: "ok", found: 1 });
+		expect(body.scan.cloudflareScan?.state).toBe("failed");
+		expect(account.insightScans.starts).toBe(1);
+	});
+
+	it("is not asked of a repository", async () => {
+		world.upstream.addRepository("acme/scan-now", githubToken(9), 909);
+		const { connection } = await world.connectGithub("acme/scan-now", githubToken(9));
+		const { body } = await world.act<Scanned>(world.owner, { action: "scan", id: connection.id });
+		expect(body.scan.outcome).toBe("ok");
+		expect(body.scan.cloudflareScan).toBeUndefined();
+	});
+});
+
 describe("replacing a token", () => {
 	it("checks the new one first, seals it, and scans again", async () => {
 		const world = await startWorld();
