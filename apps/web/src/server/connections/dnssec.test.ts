@@ -49,6 +49,10 @@ describe("dnssecFinding", () => {
 			NOW,
 		);
 		expect(found).toMatchObject({ kind: DNSSEC_DS_LEFT_KIND, severity: "moderate" });
+		expect(kindOf({ status: "pending-disabled", modifiedOn: at(7 * DAY) })).toBeNull();
+		expect(kindOf({ status: "pending-disabled", modifiedOn: at(7 * DAY + 1) })).toBe(
+			DNSSEC_DS_LEFT_KIND,
+		);
 		expect(kindOf({ status: "pending-disabled", modifiedOn: null })).toBeNull();
 	});
 
