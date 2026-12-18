@@ -208,7 +208,8 @@ describe("waitForInsightScan", () => {
 			{ fetch },
 		);
 		expect(result.state).toBe("running");
-		expect(requests).toHaveLength(5);
+		// At 0, 5, 10 and 15 s: a fifth would fall on the 20 s deadline.
+		expect(requests).toHaveLength(4);
 		expect(requests.every((request) => request.method === "GET")).toBe(true);
 	});
 
@@ -223,7 +224,7 @@ describe("waitForInsightScan", () => {
 			{ fetch },
 		);
 		expect(result.state).toBe("unseen");
-		expect(requests).toHaveLength(13);
+		expect(requests).toHaveLength(12);
 	});
 
 	it("stops at the first failed look and keeps what it last read", async () => {

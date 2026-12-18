@@ -241,7 +241,9 @@ export async function waitForInsightScan(
 		last = { quota: read.quota, scans: read.scans };
 		const scan = read.scans.find((one) => one.scanId === scanId);
 		if (scan?.status === "completed") return { state: "completed", last };
-		if (now() + wait.intervalMs > deadline) {
+		// A look that would fall on the deadline is not waited for: a caller that ends the wait
+		// with a signal at that moment would cut it off.
+		if (now() + wait.intervalMs >= deadline) {
 			return { state: scan ? "running" : "unseen", last };
 		}
 		await sleep(wait.intervalMs);
