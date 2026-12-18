@@ -21,7 +21,7 @@ server errors. There is no migration in this release.
 - **"Scan now" starts Cloudflare's own scan.** For a Cloudflare account, "Scan now" on the page and
   the MCP `start_scan` tool start one on-demand Security Center scan, wait up to a minute for it,
   then read the insights as before. A scan already running is waited on instead of starting
-  another, and nothing starts once the account's 5 scans a day are used. When Cloudflare refuses
+  another (one started less than 30 minutes ago; an older one counts as stuck), and nothing starts once the account's 5 scans a day are used. When Cloudflare refuses
   for lack of permission, Guard says so and links to how to allow it; it never asks for or widens a
   permission by itself. A refused or rate-limited start is never retried. Daily scans and the scan
   after connecting still start nothing. ([#98](https://github.com/gateweavehq/guard/pull/98))
