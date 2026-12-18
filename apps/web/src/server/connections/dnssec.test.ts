@@ -1,0 +1,94 @@
+import type { Dnssec, Zone } from "@gateweave/guard-scan";
+import { describe, expect, it } from "vitest";
+import {
+	DNSSEC_DS_LEFT_KIND,
+	DNSSEC_ERROR_KIND,
+	DNSSEC_OFF_KIND,
+	DNSSEC_PENDING_KIND,
+	dnssecFinding,
+	dnssecFingerprint,
+	dnssecPrefix,
+	readConnectionDnssec,
+} from "./dnssec";
+
+const ACCOUNT = "023e105f4ecef8ad9ca31a8372d0c353";
+const NOW = Date.parse("2026-12-18T12:00:00Z");
+const DAY = 24 * 60 * 60 * 1000;
+const at = (ms: number) => new Date(NOW - ms).toISOString();
+const ZONE: Zone = { id: "a".repeat(32), name: "shop.example", status: "active", plan: null };
+
+const kindOf = (dnssec: Dnssec) => dnssecFinding(ACCOUNT, ZONE, dnssec, NOW)?.kind ?? null;
+
+describe("dnssecFinding", () => {
+	it("says nothing of an active zone", () => {
+		expect(kindOf({ status: "active", modifiedOn: at(DAY) })).toBeNull();
+	});
+
+	it("reports disabled, with or without a date (never enabled, or deleted)", () => {
+		expect(kindOf({ status: "disabled", modifiedOn: null })).toBe(DNSSEC_OFF_KIND);
+		const found = dnssecFinding(ACCOUNT, ZONE, { status: "disabled", modifiedOn: at(DAY) }, NOW);
+		expect(found).toMatchObject({
+			kind: DNSSEC_OFF_KIND,
+			severity: "low",
+			subject: "shop.example",
+			fingerprint: dnssecFingerprint(ACCOUNT, ZONE.id),
+		});
+	});
+
+	it("reports pending only after more than 7 days, and only when its date is known", () => {
+		expect(kindOf({ status: "pending", modifiedOn: at(7 * DAY) })).toBeNull();
+		expect(kindOf({ status: "pending", modifiedOn: at(7 * DAY + 1) })).toBe(DNSSEC_PENDING_KIND);
+		expect(kindOf({ status: "pending", modifiedOn: null })).toBeNull();
+	});
+
+	it("keeps pending-disabled apart from pending", () => {
+		const found = dnssecFinding(
+			ACCOUNT,
+			ZONE,
+			{ status: "pending-disabled", modifiedOn: at(8 * DAY) },
+			NOW,
+		);
+		expect(found).toMatchObject({ kind: DNSSEC_DS_LEFT_KIND, severity: "moderate" });
+		expect(kindOf({ status: "pending-disabled", modifiedOn: null })).toBeNull();
+	});
+
+	it("reports an error state at once", () => {
+		expect(kindOf({ status: "error", modifiedOn: null })).toBe(DNSSEC_ERROR_KIND);
+	});
+});
+
+describe("readConnectionDnssec", () => {
+	it("holds everything when the zones were not listed", async () => {
+		expect(await readConnectionDnssec(ACCOUNT, "t", {}, null, NOW)).toEqual({
+			outcome: null,
+			findings: [],
+			held: [dnssecPrefix(ACCOUNT)],
+		});
+	});
+
+	it("holds only the zone it could not read", async () => {
+		const other: Zone = { ...ZONE, id: "b".repeat(32), name: "blog.example" };
+		const fetch = (async (input: RequestInfo | URL) =>
+			String(input).includes(ZONE.id)
+				? new Response(null, { status: 403 })
+				: Response.json({
+						success: true,
+						result: { status: "disabled", modified_on: null },
+					})) as typeof globalThis.fetch;
+		const read = await readConnectionDnssec(ACCOUNT, "t", { fetch }, [ZONE, other], NOW);
+		expect(read.held).toEqual([dnssecFingerprint(ACCOUNT, ZONE.id)]);
+		expect(read.findings.map((found) => found.subject)).toEqual(["blog.example"]);
+		// The page says the permission is missing, even when another zone could be read.
+		expect(read.outcome).toBe("forbidden");
+	});
+
+	it("says ok when every zone was read", async () => {
+		const fetch = (async () =>
+			Response.json({
+				success: true,
+				result: { status: "active", modified_on: null },
+			})) as typeof globalThis.fetch;
+		const read = await readConnectionDnssec(ACCOUNT, "t", { fetch }, [ZONE], NOW);
+		expect(read).toEqual({ outcome: "ok", findings: [], held: [] });
+	});
+});

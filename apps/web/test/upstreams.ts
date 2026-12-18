@@ -81,6 +81,10 @@ export interface FakeZone {
 	permissions: { waf: boolean; bots: boolean; settings: boolean };
 	/** An HTTP status to answer a part with instead, such as 500. */
 	protectionStatus: Partial<Record<ProtectionPart, number>>;
+	/** The zone's DNSSEC state, or undefined when the token may not read it (403, no DNS › Read). */
+	dnssec?: { status: string; modified_on: string | null };
+	/** An HTTP status to answer the DNSSEC read with instead, such as 503. */
+	dnssecStatus?: number;
 }
 
 interface FakeAccount {
@@ -391,6 +395,11 @@ export function startUpstreams() {
 						result: { id: "security_level", value: zone.securityLevel },
 					}),
 				);
+			case "dnssec":
+				if (zone.dnssecStatus) return new Response(null, { status: zone.dnssecStatus });
+				return zone.dnssec
+					? Response.json({ success: true, result: { ...zone.dnssec, digest: "48E9", ds: "DS" } })
+					: Response.json({ success: false }, { status: 403 });
 			default:
 				return Response.json({ success: false }, { status: 404 });
 		}

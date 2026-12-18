@@ -289,6 +289,31 @@ what it is for), `policies`, `condition` (IP lists), `creator_email_at_creation`
 at the boundary and never reach the Worker; tests fail if one is stored. A finding names the token
 by its id, so neither the page nor an email carries anything a person wrote there.
 
+### DNSSEC of the account's zones
+
+Four findings of Guard's own, read on every scan of a Cloudflare connection with
+`GET /zones/{id}/dnssec` for each zone Traffic listed (`packages/scan/src/dnssec.ts`,
+`server/connections/dnssec.ts`). Security Insights has no class for a zone's DNSSEC state. The
+states are Cloudflare's ([DNSSEC states](https://developers.cloudflare.com/dns/dnssec/dnssec-states/)):
+
+- **`dnssec_off`** (low): `disabled`, with or without a `modified_on`; no date means the zone never
+  had DNSSEC, or had it deleted.
+- **`dnssec_pending`** (low): `pending`, DNSSEC turned on with no DS record at the registrar yet,
+  only once it has stood more than 7 days by a known `modified_on`. A zone whose date Cloudflare does
+  not give is not called stuck.
+- **`dnssec_ds_left`** (moderate): `pending-disabled` for more than 7 days, DNSSEC turned off with
+  the DS record still at the registrar, which can make the zone fail to resolve for validating
+  resolvers.
+- **`dnssec_error`** (moderate): `error`, at once.
+
+Each is fingerprinted `dnssec:<account>:<zone id>`, so a zone keeps one finding as its state moves.
+It needs **Zone › DNS › Read** on all zones, which is optional. A zone that cannot be read judges
+nothing: its finding is neither made nor closed, and the others are read. When Traffic cannot list
+the zones, all of them are held. A status Guard does not know, or a malformed date, fails that
+zone's read the same way. How the last read went is kept in `connection.dnssec_outcome`, and the
+connections page says when the permission is missing and the check is off. Only the state and its
+date are kept: the zone's keys and digests are public, but nothing here needs them.
+
 ### Protection
 
 Guard shows what each Cloudflare zone has: which protections are on, the zone's custom WAF rules,

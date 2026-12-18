@@ -1,0 +1,1 @@
+ALTER TABLE `connection` ADD `dnssec_outcome` text;

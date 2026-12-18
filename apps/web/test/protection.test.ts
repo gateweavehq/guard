@@ -25,8 +25,11 @@ const rule = (id: string, fields: Partial<FakeRule> = {}): FakeRule => ({
 	...fields,
 });
 
+/** Protection's own requests of a zone; the DNSSEC read is not one of them. */
 const protectionRequests = (world: World) =>
-	world.upstream.seen.filter((seen) => /\/zones\/[0-9a-f]{32}\//.test(seen.path));
+	world.upstream.seen.filter(
+		(seen) => /\/zones\/[0-9a-f]{32}\//.test(seen.path) && !seen.path.endsWith("/dnssec"),
+	);
 
 const levelOffOf = async (world: World, connectionId: string) =>
 	(await world.findingRows(connectionId)).filter((row) => row.kind === "security_level_off");

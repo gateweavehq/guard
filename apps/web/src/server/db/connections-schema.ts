@@ -87,6 +87,12 @@ export const connection = sqliteTable(
 		 * so that check is off. Kept apart from `last_scan_outcome`, as traffic is. Null until a scan.
 		 */
 		tokensOutcome: text("tokens_outcome"),
+		/**
+		 * How the last read of its zones' DNSSEC went, for a Cloudflare connection: `ok`, or the failure
+		 * kind of the first zone that could not be read; `forbidden` means Zone › DNS › Read is
+		 * missing. Null until a scan, and when Traffic could not list the zones.
+		 */
+		dnssecOutcome: text("dnssec_outcome"),
 	},
 	(table) => [
 		uniqueIndex("connection_target_unique").on(table.organizationId, table.kind, table.target),

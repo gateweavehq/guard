@@ -1,0 +1,83 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { cloudflareToken, startWorld, type World } from "./connections-world";
+
+let accounts = 0;
+/** A Cloudflare account id of its own, so each test connects without meeting another's. */
+const nextAccount = () => (0xa00 + ++accounts).toString(16).padStart(32, "d");
+
+describe("DNSSEC of an account's zones", () => {
+	let world: World;
+	beforeAll(async () => {
+		world = await startWorld();
+	});
+	afterAll(async () => {
+		await world?.dispose();
+	});
+
+	it("finds a zone with DNSSEC off, keeps it open while unread, and closes it once on", async () => {
+		const account = nextAccount();
+		const token = cloudflareToken(80);
+		world.upstream.addAccount(account, token);
+		const off = world.upstream.addZone(account, "off.example", {
+			dnssec: { status: "disabled", modified_on: null },
+		});
+		world.upstream.addZone(account, "on.example", {
+			dnssec: { status: "active", modified_on: "2026-01-01T00:00:00Z" },
+		});
+		// No DNS › Read on this one: nothing is said of it.
+		world.upstream.addZone(account, "unread.example");
+		const { connection } = await world.connectCloudflare(account, token);
+
+		const dnssec = async () =>
+			(await world.findingRows(connection.id)).filter((row) => row.kind.startsWith("dnssec"));
+		expect(await dnssec()).toMatchObject([
+			{
+				kind: "dnssec_off",
+				severity: "low",
+				subject: "off.example",
+				title: "DNSSEC is off for off.example",
+				resolved_at: null,
+			},
+		]);
+
+		// A read that fails judges nothing for that zone: the finding stays open.
+		off.dnssecStatus = 503;
+		await world.scanDue([connection.id]);
+		expect((await dnssec())[0]?.resolved_at).toBeNull();
+
+		off.dnssecStatus = undefined;
+		off.dnssec = { status: "active", modified_on: new Date().toISOString() };
+		await world.scanDue([connection.id]);
+		expect((await dnssec())[0]?.resolved_at).not.toBeNull();
+	});
+
+	it("keeps a pending zone open when its date is malformed, and says when the check is off", async () => {
+		const account = nextAccount();
+		const token = cloudflareToken(81);
+		world.upstream.addAccount(account, token);
+		const pending = world.upstream.addZone(account, "pending.example", {
+			dnssec: { status: "pending", modified_on: "2026-01-01T00:00:00Z" },
+		});
+		const { connection } = await world.connectCloudflare(account, token);
+		const open = async () =>
+			(await world.findingRows(connection.id)).filter(
+				(row) => row.kind.startsWith("dnssec") && row.resolved_at === null,
+			);
+		expect((await open()).map((row) => row.kind)).toEqual(["dnssec_pending"]);
+		expect(await world.dnssecOutcome(connection.id)).toBe("ok");
+
+		// A date Guard cannot read would make the zone look too new to report; it judges nothing.
+		pending.dnssec = { status: "pending", modified_on: "last week" };
+		await world.scanDue([connection.id]);
+		expect((await open()).map((row) => row.kind)).toEqual(["dnssec_pending"]);
+		expect(await world.dnssecOutcome(connection.id)).toBe("invalid_response");
+
+		// Without DNS › Read, the finding stays and the connection page says the check is off.
+		pending.dnssec = undefined;
+		await world.scanDue([connection.id]);
+		expect((await open()).map((row) => row.kind)).toEqual(["dnssec_pending"]);
+		expect(await world.dnssecOutcome(connection.id)).toBe("forbidden");
+		const page = await world.page(`/${world.slug}/connections`);
+		expect(page.text).toContain("Zone › DNS › Read is missing, so this check is off");
+	});
+});
