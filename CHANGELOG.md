@@ -10,9 +10,24 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-18
+
+"Scan now" asks Cloudflare to run its own scan first, so a fix shows up within minutes instead of
+at Cloudflare's next scheduled refresh, and Guard raises a finding when a zone's visitors meet
+server errors. There is no migration in this release.
+
 ### Added
 
-- Guard raises a finding when at least 100 visitor requests to a zone and at least 1% of yesterday's total ended in a server error.
+- **"Scan now" starts Cloudflare's own scan.** For a Cloudflare account, "Scan now" on the page and
+  the MCP `start_scan` tool start one on-demand Security Center scan, wait up to a minute for it,
+  then read the insights as before. A scan already running is waited on instead of starting
+  another, and nothing starts once the account's 5 scans a day are used. When Cloudflare refuses
+  for lack of permission, Guard says so and links to how to allow it; it never asks for or widens a
+  permission by itself. A refused or rate-limited start is never retried. Daily scans and the scan
+  after connecting still start nothing. ([#98](https://github.com/gateweavehq/guard/pull/98))
+- **Server errors raise a finding.** Guard raises a finding when at least 100 visitor requests to a
+  zone, and at least 1% of the previous day's total, ended in a server error.
+  ([#95](https://github.com/gateweavehq/guard/pull/95))
 
 ## [0.8.1] - 2026-12-12
 
