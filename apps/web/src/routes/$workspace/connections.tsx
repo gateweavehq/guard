@@ -94,7 +94,7 @@ const TEXT = {
 		running:
 			"Cloudflare's own scan was still running, so a recent fix may not show yet. Scan again in a few minutes: Guard waits for that scan instead of starting another.",
 		needs_permission:
-			"Scan now unavailable: needs Zone Settings Write. Cloudflare would not let this token start its own scan, so Guard read the insights as Cloudflare last left them, which can be days old.",
+			"Scan now unavailable: needs Account › Security Center Insights › Edit. Cloudflare would not let this token start its own scan, so Guard read the insights as Cloudflare last left them, which can be days old.",
 		quota_spent:
 			"Cloudflare allows 5 scans of an account in 24 hours, and they are used. Guard read the insights as Cloudflare last left them.",
 		failed:

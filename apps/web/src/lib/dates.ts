@@ -1,3 +1,9 @@
+// Dates are written in the language of the page around them, which is English, not the browser's:
+// with the browser's locale a German reader saw "Last scan vor 17 Stunden". The server renders with
+// its own locale too, so one fixed language also keeps the server's page and the browser's alike.
+// A translation of the UI changes this with the words.
+const UI_LOCALE = "en";
+
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
 	["year", 365 * 24 * 60 * 60 * 1000],
 	["month", 30 * 24 * 60 * 60 * 1000],
@@ -7,7 +13,7 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
 	["minute", 60 * 1000],
 ];
 
-const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+const relative = new Intl.RelativeTimeFormat(UI_LOCALE, { numeric: "auto" });
 
 /** "3 days ago", "yesterday", "just now". */
 export function formatRelative(time: number, now = Date.now()): string {
@@ -18,15 +24,15 @@ export function formatRelative(time: number, now = Date.now()): string {
 	return "just now";
 }
 
-const short = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const long = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const short = new Intl.DateTimeFormat(UI_LOCALE, { month: "short", day: "numeric" });
+const long = new Intl.DateTimeFormat(UI_LOCALE, { dateStyle: "medium", timeStyle: "short" });
 
 /** "Oct 27". */
 export function formatShortDate(time: number): string {
 	return short.format(time);
 }
 
-const utcDay = new Intl.DateTimeFormat(undefined, {
+const utcDay = new Intl.DateTimeFormat(UI_LOCALE, {
 	month: "short",
 	day: "numeric",
 	timeZone: "UTC",
