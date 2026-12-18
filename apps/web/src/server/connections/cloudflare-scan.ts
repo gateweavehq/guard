@@ -91,6 +91,8 @@ export async function cloudflareScanFirst(
 			if (started.state === "failed") return { state: "failed", quota: null };
 			scanId = started.scanId;
 		}
+		// Whether this call spent a scan: then only a read that lists it vouches for the count.
+		const spent = asked;
 		asked = true;
 		const waited = await waitForInsightScan(
 			account,
@@ -103,12 +105,17 @@ export async function cloudflareScanFirst(
 			},
 			bounded,
 		);
-		const quota = quotaView(waited.last, clock());
-		if (waited.state === "completed") return { state: "completed", quota };
-		if (waited.state === "running") return { state: "running", quota };
-		// A look failed. It is running only if a look before it saw it so.
-		const seen = waited.last?.scans.some((scan) => scan.scanId === scanId) ?? false;
-		return { state: seen ? "running" : "unconfirmed", quota };
+		if (waited.state === "completed") {
+			return { state: "completed", quota: quotaView(waited.last, clock()) };
+		}
+		// Running only when the last read lists this very scan in progress: a list that answers
+		// without it, or a look that failed, is no proof. Unseen after a start of ours, the count
+		// may not include it yet, so none is shown.
+		const seen = waited.last?.scans.some(
+			(scan) => scan.scanId === scanId && scan.status === "in_progress",
+		);
+		if (seen) return { state: "running", quota: quotaView(waited.last, clock()) };
+		return { state: "unconfirmed", quota: spent ? null : quotaView(waited.last, clock()) };
 	} catch (error) {
 		if (options.signal?.aborted) throw error;
 		// The time ran out (or something of ours failed): what is known is said, nothing more.

@@ -185,10 +185,15 @@ export interface WaitOptions {
 	readonly sleep?: (ms: number) => Promise<void>;
 }
 
-/** What waiting for a scan came to, with the last list read, when one was. */
+/**
+ * What waiting for a scan came to, with the last list read, when one was. `running` only when that
+ * read lists this scan as in progress; `unseen` when the time ran out and it did not list this scan
+ * at all, which is no proof that it runs: Cloudflare's list may lag, or may not hold it.
+ */
 export type InsightScanWait =
 	| { readonly state: "completed"; readonly last: InsightScans }
-	| { readonly state: "running"; readonly last: InsightScans | null }
+	| { readonly state: "running"; readonly last: InsightScans }
+	| { readonly state: "unseen"; readonly last: InsightScans }
 	| {
 			readonly state: "failed";
 			readonly failure: UpstreamFailure;
@@ -236,7 +241,9 @@ export async function waitForInsightScan(
 		last = { quota: read.quota, scans: read.scans };
 		const scan = read.scans.find((one) => one.scanId === scanId);
 		if (scan?.status === "completed") return { state: "completed", last };
-		if (now() + wait.intervalMs > deadline) return { state: "running", last };
+		if (now() + wait.intervalMs > deadline) {
+			return { state: scan ? "running" : "unseen", last };
+		}
 		await sleep(wait.intervalMs);
 	}
 }

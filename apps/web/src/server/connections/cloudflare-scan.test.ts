@@ -129,6 +129,55 @@ describe("cloudflareScanFirst", () => {
 		});
 	});
 
+	describe("a list that answers without the scan", () => {
+		// Codex's case: a minute on a fake clock, 5 s a look, every look a success that never lists it.
+		function minute() {
+			let time = Date.parse("2026-12-18T20:00:00Z");
+			return {
+				timeoutMs: 60_000,
+				intervalMs: 5_000,
+				now: () => time,
+				sleep: async (ms: number) => {
+					time += ms;
+				},
+			};
+		}
+		const lagging = (scans: { scan_id: string; started_at: string; status: string }[]) => {
+			const answers: Answer[] = [list(4), ok({ scan_id: "scan-1" })];
+			for (let i = 0; i < 13; i++) answers.push(list(4, scans));
+			return cloudflare(...answers);
+		};
+
+		it("says unconfirmed with no count after a start it never sees", async () => {
+			const { fetch, seen } = lagging([]);
+			expect(await cloudflareScanFirst(account, { fetch }, minute())).toEqual({
+				state: "unconfirmed",
+				quota: null,
+			});
+			expect(seen.filter((method) => method === "POST")).toHaveLength(1);
+		});
+
+		it("says unconfirmed when the list holds only another scan", async () => {
+			const { fetch } = lagging([
+				{ scan_id: "scan-0", started_at: "2026-12-17T20:00:00Z", status: "completed" },
+			]);
+			expect(await cloudflareScanFirst(account, { fetch }, minute())).toEqual({
+				state: "unconfirmed",
+				quota: null,
+			});
+		});
+
+		it("says running when the list holds this scan in progress", async () => {
+			const answers: Answer[] = [list(4), ok({ scan_id: "scan-1" })];
+			for (let i = 0; i < 13; i++) answers.push(list(5, startedNow()));
+			const { fetch } = cloudflare(...answers);
+			expect(await cloudflareScanFirst(account, { fetch }, minute())).toMatchObject({
+				state: "running",
+				quota: { used: 5, available: 0 },
+			});
+		});
+	});
+
 	describe("within its time", () => {
 		const short = { timeoutMs: 50, intervalMs: 5 };
 

@@ -158,9 +158,11 @@ they read the insights as Cloudflare last left them, and spend nothing.
   included, end together under one deadline (an abort signal), so a request that stalls cannot hold
   the connection's claim. It looks every 5 seconds with the same `GET`. A scan that has not finished
   by then is said to be running: the page asks to press "Scan now" again in a few minutes, which
-  waits on that scan rather than starting another. A failed look ends the wait. A start Guard cannot
-  follow to its end, because a look failed before any saw it or the minute ran out, is
-  `unconfirmed`, never `running`.
+  waits on that scan rather than starting another. A failed look ends the wait. It is `running`
+  only while the last list read shows that very scan in progress. A list that answers without it
+  (Cloudflare's list may lag), a look that failed before one showed it, or a minute that ran out
+  mid-request makes it `unconfirmed`, never `running`, and after a start of Guard's own no count
+  is shown with it.
 - **The quota shown is a fresh one or none.** After a start, or a start that failed, only a list
   read after it is shown. After a `429`, only a read that agrees none are left. Otherwise the quota
   is null and the page says nothing of it, rather than a count from before.

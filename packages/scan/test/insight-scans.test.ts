@@ -212,6 +212,20 @@ describe("waitForInsightScan", () => {
 		expect(requests.every((request) => request.method === "GET")).toBe(true);
 	});
 
+	it("says unseen, not running, when the time is up and no read listed the scan", async () => {
+		const { fetch, requests } = fakeFetch(() =>
+			scans([{ scan_id: "other", started_at: "2026-12-18T10:00:00Z", status: "in_progress" }]),
+		);
+		const result = await waitForInsightScan(
+			account,
+			"mine",
+			{ timeoutMs: 60_000, intervalMs: 5_000, ...clock() },
+			{ fetch },
+		);
+		expect(result.state).toBe("unseen");
+		expect(requests).toHaveLength(13);
+	});
+
 	it("stops at the first failed look and keeps what it last read", async () => {
 		let looks = 0;
 		const { fetch, requests } = fakeFetch(() =>
