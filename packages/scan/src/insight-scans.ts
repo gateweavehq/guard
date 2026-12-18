@@ -8,11 +8,11 @@ import { apiBase, type FetchOptions, readJson, send } from "./http";
 // shows the problem as still there. Starting Cloudflare's own scan first, waiting for it, then
 // reading is what lets "Scan now" show a fix within minutes.
 //
-// The account-level start is the one Guard uses. Cloudflare's API specification names no token
-// permission for it (checked 2026-12-18), while the zone-level start needs Zone Settings Write, a
-// write permission Guard does not ask for. So whether a read token may start it is known only by
-// asking, and every answer here is a typed outcome rather than an exception: a refusal is a state
-// the page explains, never a reason to ask for more access by itself.
+// The account-level start is the one Guard uses. Cloudflare's documentation gives it to Account ›
+// Security Center Insights › Edit, a write permission Guard does not ask for, and a read token is
+// refused with 403 (seen on production on 2026-12-18). So every answer here is a typed outcome
+// rather than an exception: a refusal is a state the page explains, never a reason to ask for more
+// access by itself.
 //
 // Starting a scan changes no setting, rule or record in the account; it spends one of the
 // account's 5 on-demand scans in a rolling 24 hours, which Cloudflare enforces. Guard never starts
