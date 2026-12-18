@@ -1,11 +1,19 @@
 import {
 	type FetchOptions,
+	INSIGHT_SCANS_PER_DAY,
+	type InsightScans,
+	listInsightScans,
 	listInsights,
+	nextInsightScanAt,
 	parseRepositoryName,
 	scanRepository,
+	startInsightScan,
 	UpstreamError,
 	type UpstreamFailure,
+	type WaitOptions,
+	waitForInsightScan,
 } from "@gateweave/guard-scan";
+import type { CloudflareScanQuotaView, CloudflareScanView } from "../../lib/connection-schemas";
 import type { Database } from "../db";
 import { KEPT_SCANS } from "../db/connections-schema";
 import { raisedAtFor } from "../notifications/rules";
@@ -38,6 +46,8 @@ export interface ScanResult {
 	found: number;
 	added: number;
 	resolved: number;
+	/** Cloudflare's own scan, when this scan asked for one first. */
+	cloudflareScan?: CloudflareScanView;
 }
 
 /**
@@ -186,6 +196,68 @@ function nextScanAfter(outcome: ScanOutcome, now: number, trafficRetry = false):
 	);
 }
 
+/**
+ * How long "Scan now" waits for Cloudflare's own scan. It runs inside the request, which an admin or
+ * an assistant is waiting on, so the wait is bounded; a scan still running after it is waited on
+ * again by the next "Scan now" instead of another being started.
+ */
+export const CLOUDFLARE_SCAN_WAIT: WaitOptions = { timeoutMs: 60_000, intervalMs: 5_000 };
+/** A scan Cloudflare lists as running for longer than this is taken to be stuck, not awaited. */
+const RUNNING_SCAN_MS = 30 * 60 * 1000;
+
+function quotaView(read: InsightScans | null, now: number): CloudflareScanQuotaView | null {
+	if (read === null) return null;
+	const next = nextInsightScanAt(read, now);
+	return {
+		limit: INSIGHT_SCANS_PER_DAY,
+		used: read.quota.used,
+		available: read.quota.available,
+		nextAt: next === null ? null : new Date(next).toISOString(),
+	};
+}
+
+/**
+ * Asks Cloudflare to scan the account, and waits a while for it, before "Scan now" reads the
+ * insights. A scan already running (one Guard started a few minutes ago, or one started in the
+ * dashboard) is waited on rather than spending another of the account's 5. Nothing is started
+ * when the list says none are left, and a refusal is never followed by another try: each is said
+ * to the person instead. It never throws, since Guard's own read goes on whatever came of it.
+ */
+async function cloudflareScanFirst(
+	account: { accountId: string; token: string },
+	options: FetchOptions,
+	wait: WaitOptions,
+	now: number,
+): Promise<CloudflareScanView> {
+	const before = await listInsightScans(account, options);
+	const known = before.state === "ok" ? before : null;
+	const running = known?.scans.find(
+		(scan) => scan.status === "in_progress" && scan.startedAt > now - RUNNING_SCAN_MS,
+	);
+	let scanId = running?.scanId ?? null;
+	if (scanId === null) {
+		if (known && known.quota.available === 0) {
+			return { state: "quota_spent", quota: quotaView(known, now) };
+		}
+		const started = await startInsightScan(account, options);
+		if (started.state === "forbidden") {
+			return { state: "needs_permission", quota: quotaView(known, now) };
+		}
+		if (started.state === "quota_spent") {
+			// The list read before may be a moment old; one more read says when the next may start.
+			const after = await listInsightScans(account, options);
+			return { state: "quota_spent", quota: quotaView(after.state === "ok" ? after : known, now) };
+		}
+		if (started.state === "failed") return { state: "failed", quota: quotaView(known, now) };
+		scanId = started.scanId;
+	}
+	const waited = await waitForInsightScan(account, scanId, wait, options);
+	return {
+		state: waited.state === "completed" ? "completed" : "running",
+		quota: quotaView(waited.last ?? known, Date.now()),
+	};
+}
+
 interface Known {
 	id: string;
 	fingerprint: string;
@@ -210,9 +282,13 @@ interface Known {
 export async function runScan(
 	deps: ScanDeps,
 	connectionId: string,
-	{ onlyDue = false, now = Date.now() }: { onlyDue?: boolean; now?: number } = {},
+	{
+		onlyDue = false,
+		now = Date.now(),
+		startCloudflareScan = false,
+	}: { onlyDue?: boolean; now?: number; startCloudflareScan?: boolean } = {},
 ): Promise<ScanRun> {
-	const result = await scanConnection(deps, connectionId, onlyDue, now);
+	const result = await scanConnection(deps, connectionId, onlyDue, now, startCloudflareScan);
 	if (result.state === "recorded")
 		await reportAfterChange(deps.db, deps.settings, connectionId, now);
 	return result;
@@ -223,6 +299,7 @@ async function scanConnection(
 	connectionId: string,
 	onlyDue: boolean,
 	now: number,
+	startCloudflareScan: boolean,
 ): Promise<ScanRun> {
 	const { db } = deps;
 	const connection = await claim(db, connectionId, now, onlyDue);
@@ -230,6 +307,7 @@ async function scanConnection(
 
 	let seen: Seen | null = null;
 	let failure: ScanOutcome | null = null;
+	let cloudflareScan: CloudflareScanView | undefined;
 	try {
 		const sealer = await sealerFor(deps.settings, connection.organization_id);
 		let token: string | null = null;
@@ -241,7 +319,19 @@ async function scanConnection(
 			}
 		}
 		if (token === null) failure = "unreadable";
-		else seen = await read(deps, connection, token, now);
+		else {
+			// Only "Scan now" asks: the daily scans read the insights as Cloudflare last left them,
+			// and never spend the account's on-demand scans.
+			if (startCloudflareScan && connection.kind === "cloudflare") {
+				cloudflareScan = await cloudflareScanFirst(
+					{ accountId: connection.target, token },
+					fetchOptions(deps.settings),
+					CLOUDFLARE_SCAN_WAIT,
+					now,
+				);
+			}
+			seen = await read(deps, connection, token, now);
+		}
 	} catch (error) {
 		failure = outcomeOf(error);
 	}
@@ -254,7 +344,10 @@ async function scanConnection(
 				added: 0,
 				resolved: 0,
 			});
-			return { state: "recorded", result };
+			return {
+				state: "recorded",
+				result: { ...result, ...(cloudflareScan && { cloudflareScan }) },
+			};
 		}
 		const result = await apply(
 			db,
@@ -262,7 +355,7 @@ async function scanConnection(
 			await withProtection(db, await withTraffic(db, connection, seen)),
 			now,
 		);
-		return { state: "recorded", result };
+		return { state: "recorded", result: { ...result, ...(cloudflareScan && { cloudflareScan }) } };
 	} catch (error) {
 		// The connection may have been removed while this scan ran, or D1 failed. Either way
 		// nothing was written, since each is one batch.

@@ -94,6 +94,25 @@ interface FakeAccount {
 	errorsStatus?: number;
 	/** Answer GraphQL with Cloudflare's `budget` error, as an account over its limit does. */
 	budget?: boolean;
+	/** Cloudflare's on-demand scans of the account. */
+	insightScans: FakeInsightScans;
+}
+
+export interface FakeInsightScans {
+	/** Whether the token may start one; false answers the POST with 403. */
+	mayStart: boolean;
+	/** Whether the token may list them; false answers the GET with 403. */
+	mayList: boolean;
+	/** Scans started in the last 24 hours, Cloudflare's own and the dashboard's alike. */
+	used: number;
+	/** Newest first, as Cloudflare lists them. */
+	scans: { scan_id: string; started_at: string; status: "in_progress" | "completed" }[];
+	/** The status a scan Guard starts is listed with: Cloudflare's finish at once here. */
+	startsAs: "in_progress" | "completed";
+	/** Every POST that reached the stand-in. */
+	starts: number;
+	/** An HTTP status to answer a start with instead, such as 500. */
+	startStatus?: number;
 }
 
 /** A GraphQL request that reached the stand-in. */
@@ -387,6 +406,9 @@ export function startUpstreams() {
 				? zonesList(request, account)
 				: Response.json({ success: false }, { status: 403 });
 		}
+		const scansPath =
+			/^\/client\/v4\/accounts\/([0-9a-f]{32})\/security-center\/insights\/scans$/.exec(path);
+		if (scansPath?.[1]) return insightScans(request, accounts.get(scansPath[1]));
 		const match = /^\/client\/v4\/accounts\/([0-9a-f]{32})\/security-center\/insights$/.exec(path);
 		const account = match?.[1] ? accounts.get(match[1]) : undefined;
 		if (!account) return Response.json({ success: false }, { status: 403 });
@@ -409,6 +431,54 @@ export function startUpstreams() {
 				})),
 			},
 		});
+	}
+
+	/** Cloudflare's on-demand scans: start one (POST), or list them with the quota (GET). */
+	function insightScans(request: Request, account: FakeAccount | undefined): Response {
+		const refuse = (status: number) =>
+			Response.json(
+				{
+					success: false,
+					errors: [{ code: 10000, message: "refused" }],
+					messages: [],
+					result: null,
+				},
+				{ status },
+			);
+		if (!account || request.headers.get("authorization") !== `Bearer ${account.token}`) {
+			return refuse(403);
+		}
+		const scans = account.insightScans;
+		if (request.method === "POST") {
+			scans.starts++;
+			if (scans.startStatus) return refuse(scans.startStatus);
+			if (!scans.mayStart) return refuse(403);
+			if (scans.used >= 5) return refuse(429);
+			const scanId = crypto.randomUUID();
+			scans.used++;
+			scans.scans.unshift({
+				scan_id: scanId,
+				started_at: new Date().toISOString(),
+				status: scans.startsAs,
+			});
+			scans.scans.splice(5);
+			return Response.json({
+				success: true,
+				errors: [],
+				messages: [],
+				result: { scan_id: scanId },
+			});
+		}
+		if (!scans.mayList) return refuse(403);
+		const answer = Response.json({
+			success: true,
+			errors: [],
+			messages: [],
+			result: { quota: { used: scans.used, available: 5 - scans.used }, scans: scans.scans },
+		});
+		// A running scan finishes between two looks, so a wait for it needs no real time.
+		scans.scans = scans.scans.map((scan) => ({ ...scan, status: "completed" }));
+		return answer;
 	}
 
 	function github(request: Request, path: string): Response {
@@ -578,7 +648,19 @@ export function startUpstreams() {
 		},
 		/** A Cloudflare account that accepts this token. */
 		addAccount(accountId: string, token: string, insights: FakeInsight[] = []) {
-			accounts.set(accountId, { token, insights, zones: [] });
+			accounts.set(accountId, {
+				token,
+				insights,
+				zones: [],
+				insightScans: {
+					mayStart: true,
+					mayList: true,
+					used: 0,
+					scans: [],
+					startsAs: "completed",
+					starts: 0,
+				},
+			});
 			return accounts.get(accountId) as FakeAccount;
 		},
 		/** A zone of an account, which a test fills with days and events. */

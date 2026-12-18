@@ -160,7 +160,13 @@ class FakeWorkspace implements WorkspaceAccess {
 			return { ok: false as const, status: 429, error: "This was scanned a moment ago." };
 		}
 		this.scanned.push(connectionId);
-		return { ok: true as const, scan: { outcome: "ok", found: 4, added: 1, resolved: 2 } };
+		const scan = { outcome: "ok", found: 4, added: 1, resolved: 2 };
+		if (connectionId !== "conn-cf") return { ok: true as const, scan };
+		const quota = { limit: 5, used: 5, available: 0, nextAt: "2026-11-15T08:00:00.000Z" };
+		return {
+			ok: true as const,
+			scan: { ...scan, cloudflareScan: { state: "quota_spent" as const, quota } },
+		};
 	}
 	async traffic() {
 		return {
@@ -499,9 +505,15 @@ describe("Guard MCP tools", () => {
 				added: 1,
 				resolved: 2,
 			});
-			expect(
-				(await call("start_scan", { workspace: "acme", connection: "conn-cf" })).isError,
-			).toBeFalsy();
+			const cloudflare = await call("start_scan", { workspace: "acme", connection: "conn-cf" });
+			expect(cloudflare.isError).toBeFalsy();
+			// For a Cloudflare account, what came of Cloudflare's own scan, with the quota.
+			expect(cloudflare.structuredContent).toMatchObject({
+				cloudflareScan: {
+					state: "quota_spent",
+					quota: { limit: 5, used: 5, available: 0, nextAt: "2026-11-15T08:00:00.000Z" },
+				},
+			});
 			expect(workspace.scanned).toEqual(["conn-gh", "conn-cf"]);
 		});
 

@@ -467,7 +467,7 @@ export function createGuardServer(access: GuardAccess): McpServer {
 		{
 			title: "Start scan",
 			description:
-				"Scans one connection (a Cloudflare account or a GitHub repository) now instead of at its next turn, and waits for the scan to finish, which can take a little while. Returns how it went and how many findings it found, added and closed. Only owners and admins may, and a connection can be scanned once every few minutes: a rate_limited error says to wait.",
+				"Scans one connection (a Cloudflare account or a GitHub repository) now instead of at its next turn, and waits for the scan to finish, which can take a little while. For a Cloudflare account it first asks Cloudflare to scan the account and waits up to a minute for that, so a fix made since Cloudflare last looked shows; cloudflareScan says how that went and what is left of the account's 5 Cloudflare scans a day. Returns how it went and how many findings it found, added and closed. Only owners and admins may, and a connection can be scanned once every few minutes: a rate_limited error says to wait. Never call it again to retry Cloudflare's scan: when cloudflareScan is quota_spent or needs_permission, tell the user instead.",
 			inputSchema: z.object({
 				workspace: workspaceInput,
 				connection: z
@@ -486,6 +486,27 @@ export function createGuardServer(access: GuardAccess): McpServer {
 				found: z.number().describe("Open findings after the scan."),
 				added: z.number().describe("New in this scan."),
 				resolved: z.number().describe("Closed by this scan."),
+				cloudflareScan: z
+					.object({
+						state: z
+							.enum(["completed", "running", "needs_permission", "quota_spent", "failed"])
+							.describe(
+								"completed: Cloudflare's scan finished first, so the result includes recent fixes. running: it had not finished; a later start_scan waits for it rather than starting another. needs_permission: the token may not start one (it needs Zone Settings Write). quota_spent: the account's 5 for 24 hours are used. failed: Cloudflare could not be asked. In all but completed, the insights were read as Cloudflare last left them.",
+							),
+						quota: z
+							.object({
+								limit: z.number(),
+								used: z.number(),
+								available: z.number(),
+								nextAt: z
+									.string()
+									.nullable()
+									.describe("When the next may start (ISO 8601), or null if unknown."),
+							})
+							.nullable(),
+					})
+					.optional()
+					.describe("Cloudflare's own scan, for a Cloudflare account only."),
 			}),
 			annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 		},
@@ -501,6 +522,7 @@ export function createGuardServer(access: GuardAccess): McpServer {
 					found: outcome.scan.found,
 					added: outcome.scan.added,
 					resolved: outcome.scan.resolved,
+					...(outcome.scan.cloudflareScan && { cloudflareScan: outcome.scan.cloudflareScan }),
 				};
 			}),
 	);

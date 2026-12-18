@@ -652,6 +652,11 @@ describe("an assistant of an owner", () => {
 			found: 5,
 			added: 0,
 			resolved: 0,
+			// Cloudflare's own scan ran first, and one of the account's 5 for the day is used.
+			cloudflareScan: {
+				state: "completed",
+				quota: { limit: 5, used: 1, available: 4, nextAt: expect.any(String) },
+			},
 		});
 		const again = await callAs(owner.client, "start_scan", {
 			workspace: world.slug,

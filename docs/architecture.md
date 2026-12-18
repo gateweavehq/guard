@@ -121,7 +121,8 @@ Findings screens, and the schemas both agree on are in `apps/web/src/lib/connect
   `next_scan_at` has passed, oldest first, at most 10 a run, one after another, and then sets
   the next scan a day ahead (an hour ahead after a failure that passes with time). "Scan now" runs
   the scan inside the request, for admins, at most once in five minutes per connection (the
-  `RateLimiter`). A connection is never scanned twice at once: a conditional `UPDATE` sets
+  `RateLimiter`), and for a Cloudflare account waits up to a minute for Cloudflare's own scan first
+  (see "Scan now and Cloudflare's own scan"). A connection is never scanned twice at once: a conditional `UPDATE` sets
   `scan_started_at` before the token is read, and only the scan that set it goes on; a scan that
   dies lets go by itself after ten minutes. There is no Queue because a self-hoster then gets no
   extra resource to create and pay for, and a scan is a few seconds and a handful of subrequests
@@ -135,6 +136,40 @@ Findings screens, and the schemas both agree on are in `apps/web/src/lib/connect
 - **An admin can replace a token** (`replace-token`): the new one is checked the same way, for the
   same repository, then sealed and scanned. It is how a connection that needs attention is mended
   without losing what has been dismissed.
+
+### Scan now and Cloudflare's own scan
+
+Cloudflare refreshes an account's Security Insights on its own schedule (every 7 days on Free), so
+reading them right after a fix would still show the problem. For a Cloudflare account, "Scan now"
+(the page's button and the MCP tool `start_scan`) therefore asks Cloudflare to scan first, waits for
+it, and only then reads (`cloudflareScanFirst` in `server/connections/scan.ts`, on
+`packages/scan/src/insight-scans.ts`). The daily scans and the scan after connecting never do:
+they read the insights as Cloudflare last left them, and spend nothing.
+
+- **The account-level scan, every issue type:** `POST /accounts/{id}/security-center/insights/scans`
+  with `{}`. It changes no setting, rule or record; it uses one of the account's **5 on-demand
+  scans in a rolling 24 hours**, which Cloudflare counts for account and zone scans together and
+  enforces itself.
+- **First it lists the account's scans** (`GET` on the same path, which also gives the quota). A
+  scan still running, one Guard started a few minutes ago or one started in the dashboard, is waited
+  on instead of starting another. When the list says none are left, nothing is started.
+- **It waits up to a minute**, looking every 5 seconds with the same `GET`. A scan that has not
+  finished by then is said to be running: the page asks to press "Scan now" again in a few minutes,
+  which waits on that scan rather than starting another. A failed look ends the wait.
+- **Every refusal is an outcome, never a retry.** `403` on the start is `needs_permission`, `429`
+  is `quota_spent` (followed by one `GET` to say when the next may start, never another `POST`),
+  anything else is `failed`. Guard's own read goes on in every case, and the page and `start_scan`
+  say which it was (`cloudflareScan`: `completed`, `running`, `needs_permission`, `quota_spent` or
+  `failed`), with the scans left or the time the next may start.
+- **The permission is not settled yet.** Cloudflare's API specification names no token permission
+  for the account-level start (checked 2026-12-18), and the zone-level start (`POST
+  /zones/{id}/security-center/insights/scans`) takes Zone › Zone Settings › Edit, a write
+  permission. Guard asks for neither and never widens a token by itself: with a token that may not
+  start the scan, "Scan now" says "Scan now unavailable: needs Zone Settings Write" and reads the
+  insights as they were. An owner who wants fresh scans may add that permission to the token in
+  Cloudflare's dashboard and replace the token here; Guard then still only starts scans and reads.
+  Which permission the account-level start takes is to be checked live with a real read-only token
+  and written here.
 
 ### Traffic
 

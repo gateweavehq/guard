@@ -42,11 +42,12 @@ function answer(body: unknown, status = 200): Response {
 
 const refused = (error: string, status = 400) => answer({ ok: false, error }, status);
 
-const summary = ({ outcome, found, added, resolved }: ScanResult): ScanSummary => ({
+const summary = ({ outcome, found, added, resolved, cloudflareScan }: ScanResult): ScanSummary => ({
 	outcome,
 	found,
 	added,
 	resolved,
+	...(cloudflareScan && { cloudflareScan }),
 });
 
 /**
@@ -185,7 +186,8 @@ export type ScanNowOutcome =
 
 /**
  * "Scan now" for a member the caller has already found to belong: owners and admins only, once in a
- * few minutes per connection, and waiting for the scan to finish. The page's button and an
+ * few minutes per connection, and waiting for the scan to finish. For a Cloudflare account it asks
+ * Cloudflare to scan first and waits up to a minute for that, so the read reflects a recent fix. The page's button and an
  * assistant's `start_scan` both come here, so they cannot disagree.
  */
 export async function scanNow(member: Acting, connectionId: string): Promise<ScanNowOutcome> {
@@ -202,7 +204,8 @@ export async function scanNow(member: Acting, connectionId: string): Promise<Sca
 			error: "This was scanned a moment ago. Wait a few minutes to scan it again.",
 		};
 	}
-	const run = await runScan(deps(), one.id);
+	// Cloudflare's own scan first, so a fix made minutes ago shows: see cloudflareScanFirst.
+	const run = await runScan(deps(), one.id, { startCloudflareScan: true });
 	if (run.state === "held") {
 		return { ok: false, status: 409, error: "A scan of this connection is already running." };
 	}

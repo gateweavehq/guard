@@ -9,6 +9,8 @@ import { ConfirmDialog } from "#/components/workspace/confirm-dialog";
 import { isAdminRole, useMyRole, useWorkspace } from "#/components/workspace/context";
 import { Notice } from "#/components/workspace/notice";
 import {
+	CLOUDFLARE_SCAN_DOCS,
+	type CloudflareScanView,
 	type ConnectionActionInput,
 	type ConnectionKind,
 	type ConnectionView,
@@ -86,6 +88,22 @@ const TEXT = {
 	scanDone: (found: string, added: string, resolved: string) =>
 		`Scan done: ${found} found, ${added} new, ${resolved} closed.`,
 	scanFailed: "The scan did not work. See the connection for why.",
+	cloudflareScan: {
+		completed:
+			"Cloudflare scanned the account first, so fixes made since its last look are included.",
+		running:
+			"Cloudflare's own scan was still running, so a recent fix may not show yet. Scan again in a few minutes: Guard waits for that scan instead of starting another.",
+		needs_permission:
+			"Scan now unavailable: needs Zone Settings Write. Cloudflare would not let this token start its own scan, so Guard read the insights as Cloudflare last left them, which can be days old.",
+		quota_spent:
+			"Cloudflare allows 5 scans of an account in 24 hours, and they are used. Guard read the insights as Cloudflare last left them.",
+		failed:
+			"Cloudflare's own scan could not be started, so Guard read the insights as Cloudflare last left them.",
+		left: (available: string, limit: string) =>
+			`${available} of ${limit} Cloudflare scans left for the next 24 hours.`,
+		nextAt: (when: string) => `The next can start ${when}.`,
+		howTo: "How to allow it",
+	} satisfies Record<CloudflareScanView["state"], string> & Record<string, unknown>,
 	firstScanUnrecorded:
 		"Its scan ran, but what it found could not be saved. Guard tries again within the hour.",
 	cancel: "Cancel",
@@ -221,8 +239,9 @@ function ConnectionRow({
 					formatNumber(result.scan.added),
 					formatNumber(result.scan.resolved),
 				),
+				cloudflareScanNote(result.scan.cloudflareScan),
 			);
-		} else toast.error(TEXT.scanFailed);
+		} else toast.error(TEXT.scanFailed, cloudflareScanNote(result.scan?.cloudflareScan));
 		await router.invalidate();
 	}
 
@@ -491,4 +510,27 @@ function TokenForm({
 			</div>
 		</form>
 	);
+}
+
+/** What a toast after "Scan now" adds about Cloudflare's own scan, for a Cloudflare account. */
+function cloudflareScanNote(scan: CloudflareScanView | undefined) {
+	if (!scan) return undefined;
+	const words = TEXT.cloudflareScan;
+	const quota = scan.quota;
+	let left = "";
+	if (quota && quota.available > 0) {
+		left = words.left(formatNumber(quota.available), formatNumber(quota.limit));
+	} else if (quota?.nextAt) {
+		left = words.nextAt(formatDateTime(Date.parse(quota.nextAt)));
+	}
+	return {
+		description: [words[scan.state], left].filter(Boolean).join(" "),
+		duration: 12_000,
+		...(scan.state === "needs_permission" && {
+			action: {
+				label: words.howTo,
+				onClick: () => window.open(CLOUDFLARE_SCAN_DOCS, "_blank", "noopener,noreferrer"),
+			},
+		}),
+	};
 }
