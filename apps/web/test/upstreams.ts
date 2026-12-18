@@ -96,6 +96,13 @@ interface FakeAccount {
 	budget?: boolean;
 	/** Cloudflare's on-demand scans of the account. */
 	insightScans: FakeInsightScans;
+	/**
+	 * The account's API tokens, as Cloudflare lists them, or null when the token may not list
+	 * them (403), as a token without the optional permission may not.
+	 */
+	apiTokens: Record<string, unknown>[] | null;
+	/** An HTTP status to answer the token list with instead, such as 503. */
+	apiTokensStatus?: number;
 }
 
 export interface FakeInsightScans {
@@ -406,6 +413,8 @@ export function startUpstreams() {
 				? zonesList(request, account)
 				: Response.json({ success: false }, { status: 403 });
 		}
+		const tokensPath = /^\/client\/v4\/accounts\/([0-9a-f]{32})\/tokens$/.exec(path);
+		if (tokensPath?.[1]) return apiTokens(request, accounts.get(tokensPath[1]));
 		const scansPath =
 			/^\/client\/v4\/accounts\/([0-9a-f]{32})\/security-center\/insights\/scans$/.exec(path);
 		if (scansPath?.[1]) return insightScans(request, accounts.get(scansPath[1]));
@@ -429,6 +438,29 @@ export function startUpstreams() {
 					source: "cloudflare",
 					...insight,
 				})),
+			},
+		});
+	}
+
+	/** The account's API tokens, one page of 50 at a time, as Cloudflare lists them. */
+	function apiTokens(request: Request, account: FakeAccount | undefined): Response {
+		if (!account || request.headers.get("authorization") !== `Bearer ${account.token}`) {
+			return Response.json({ success: false }, { status: 403 });
+		}
+		if (account.apiTokensStatus) return new Response(null, { status: account.apiTokensStatus });
+		if (account.apiTokens === null) {
+			return Response.json({ success: false, errors: [{ code: 9109 }] }, { status: 403 });
+		}
+		const url = new URL(request.url);
+		const page = Number(url.searchParams.get("page") ?? "1");
+		const perPage = Number(url.searchParams.get("per_page") ?? "20");
+		return Response.json({
+			success: true,
+			result: account.apiTokens.slice((page - 1) * perPage, page * perPage),
+			result_info: {
+				page,
+				per_page: perPage,
+				total_pages: Math.max(1, Math.ceil(account.apiTokens.length / perPage)),
 			},
 		});
 	}
@@ -652,6 +684,7 @@ export function startUpstreams() {
 				token,
 				insights,
 				zones: [],
+				apiTokens: null,
 				insightScans: {
 					mayStart: true,
 					mayList: true,

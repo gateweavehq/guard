@@ -13,6 +13,7 @@ import { raisedAtFor } from "../notifications/rules";
 import { isSealer, sealerFor } from "../secrets";
 import type { SecretsKeySettings } from "../secrets-key";
 import { reportAfterChange } from "../track/report";
+import { readConnectionTokens } from "./account-tokens";
 import { CLOUDFLARE_SCAN_WAIT, cloudflareScanFirst } from "./cloudflare-scan";
 import { dependencyFindings, insightFindings, type PresentFinding } from "./findings";
 import { type ProtectionRead, readConnectionProtection, unstoredProtection } from "./protection";
@@ -136,6 +137,9 @@ async function read(
 	if (connection.kind === "cloudflare") {
 		const insights = await listInsights({ accountId: connection.target, token }, options);
 		const findings = await insightFindings(connection.target, insights);
+		// The account's own API tokens come next and never fail the rest: without the optional
+		// permission to list them, their findings are neither made nor closed.
+		const tokens = await readConnectionTokens(connection.target, token, options, now);
 		// Traffic comes after Insights and never fails them: a token without Analytics › Read still
 		// has its insights scanned, and says what it lacks.
 		let traffic: TrafficRead;
@@ -160,7 +164,14 @@ async function read(
 			console.error(`scan: protection ${error instanceof Error ? error.name : "failure"}`);
 			protection = unstoredProtection();
 		}
-		return { findings, unjudged: [], partial: false, held: [], traffic, protection };
+		return {
+			findings: [...findings, ...tokens.findings],
+			unjudged: [],
+			partial: false,
+			held: tokens.held,
+			traffic,
+			protection,
+		};
 	}
 	const name = parseRepositoryName(connection.target);
 	if (!name) throw new UpstreamError("github", "not_found", "That is not a repository name");

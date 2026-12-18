@@ -258,6 +258,29 @@ Cloudflare), `apps/web/src/server/connections/traffic.ts` (what a scan reads, ju
   top countries and hosts of the last seven days, and this week against last week. A zone with nothing
   stored says why: not scanned yet, no permission, or nothing acted on.
 
+### The account's API tokens
+
+Two findings Security Insights does not make (checked against the class list Guard knows,
+`server/connections/titles.ts`; Cloudflare's API specification names no class list), read on every scan
+of a Cloudflare connection with `GET /accounts/{id}/tokens` (`packages/scan/src/account-tokens.ts`,
+`server/connections/account-tokens.ts`):
+
+- **`api_token_no_expiry`** (moderate): an active account token with no `expires_on`.
+- **`api_token_unused`** (low): an active account token last used more than 90 days ago, or never
+  used and made more than 30 days ago, so a new token is not reported on its first day. A token
+  whose creation time Cloudflare does not give is not called unused.
+
+They need **Account › Account API Tokens › Read**, which is optional. Without it, or when the list
+fails or a page of it does, this part of the scan judges nothing: its findings are neither made nor
+closed (held, as Traffic's are), and the rest of the scan goes on. Only account-owned tokens are
+listed; a user's own tokens need a user token, which Guard does not ask for.
+
+**What is kept of a token is its id, status and dates.** Its name (a person's words, which can say
+what it is for), `policies`, `condition` (IP lists), `creator_email_at_creation` and
+`token_prefix`/`token_suffix` (part of its value) are left out of the schema, so they are stripped
+at the boundary and never reach the Worker; tests fail if one is stored. A finding names the token
+by its id, so neither the page nor an email carries anything a person wrote there.
+
 ### Protection
 
 Guard shows what each Cloudflare zone has: which protections are on, the zone's custom WAF rules,
