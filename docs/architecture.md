@@ -171,13 +171,19 @@ they read the insights as Cloudflare last left them, and spend nothing.
   anything else is `failed`. Guard's own read goes on in every case, and the page and `start_scan`
   say which it was (`cloudflareScan`: `completed`, `running`, `needs_permission`, `quota_spent`,
   `failed` or `unconfirmed`), with the scans left or the time the next may start when known.
-- **The permission is not settled yet.** Cloudflare's API specification names no token permission
-  for the account-level start (checked 2026-12-18), and the zone-level start (`POST
-  /zones/{id}/security-center/insights/scans`) takes Zone › Zone Settings › Edit, a write
-  permission. Guard asks for neither and never widens a token by itself: with a token that may not
-  start the scan, "Scan now" says "Scan now unavailable: needs Zone Settings Write" and reads the
-  insights as they were. An owner who wants fresh scans may add that permission to the token in
-  Cloudflare's dashboard and replace the token here; Guard then still only starts scans and reads.
+- **A read token may not start it.** Observed on Gateweave Cloud's production account on
+  2026-12-18: the account-level `POST` with the read-only token Guard asks for was refused with
+  `403`, which the API specification does not document for that path. Cloudflare's documentation
+  ([Roles and permissions](https://developers.cloudflare.com/security/security-insights/roles-and-permissions/))
+  gives the start to **Account › Security Center Insights › Edit** (the zone-level start, `POST
+  /zones/{id}/security-center/insights/scans`, to Zone › Security Center Insights › Edit). Neither
+  was tried: Guard asks for neither and never widens a token by itself. With a read token, "Scan
+  now" says "Scan now unavailable: needs Account › Security Center Insights › Edit", spends nothing
+  and reads the insights as they were.
+- **How to allow it,** for an owner who wants fresh scans: edit the token in Cloudflare's dashboard
+  and change Account › Security Center Insights from Read to Edit, then replace the token here. That
+  permission also lets the token archive findings and turn Cloudflare's automatic scans on or off.
+  Guard does neither: it still only starts scans and reads.
   Which permission the account-level start takes is to be checked live with a real read-only token
   and written here.
 
