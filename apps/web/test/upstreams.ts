@@ -103,6 +103,8 @@ interface FakeAccount {
 	apiTokens: Record<string, unknown>[] | null;
 	/** An HTTP status to answer the token list with instead, such as 503. */
 	apiTokensStatus?: number;
+	/** When set, every page of the token list answers with this page, as a list that repeats. */
+	apiTokensRepeatPage?: number;
 }
 
 export interface FakeInsightScans {
@@ -452,7 +454,7 @@ export function startUpstreams() {
 			return Response.json({ success: false, errors: [{ code: 9109 }] }, { status: 403 });
 		}
 		const url = new URL(request.url);
-		const page = Number(url.searchParams.get("page") ?? "1");
+		const page = account.apiTokensRepeatPage ?? Number(url.searchParams.get("page") ?? "1");
 		const perPage = Number(url.searchParams.get("per_page") ?? "20");
 		const result = account.apiTokens.slice((page - 1) * perPage, page * perPage);
 		return Response.json({

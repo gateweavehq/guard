@@ -110,7 +110,7 @@ describe("the account's API tokens", () => {
 		});
 	});
 
-	it("keeps findings open when the list is short of its count, and reads on past a short page", async () => {
+	it("keeps findings open when a token's dates are malformed", async () => {
 		const account = nextAccount();
 		const token = cloudflareToken(72);
 		const fake = world.upstream.addAccount(account, token);
@@ -127,6 +127,30 @@ describe("the account's API tokens", () => {
 			apiToken("forever", { expires_on: "soon" }),
 			apiToken("fresh", { last_used_on: "yesterday" }),
 		];
+		await world.scanDue([connection.id]);
+		expect((await open()).map((row) => row.subject)).toEqual(["API token forever"]);
+		expect(await world.tokensOutcome(connection.id)).toBe("invalid_response");
+	});
+
+	it("keeps findings open when a page of the list comes twice", async () => {
+		const account = nextAccount();
+		const token = cloudflareToken(74);
+		const fake = world.upstream.addAccount(account, token);
+		// Two full pages of 50, the one that never expires last: page one sent twice adds up to the
+		// count exactly, so only the page number and the repeated ids can tell.
+		fake.apiTokens = [
+			...Array.from({ length: 99 }, (_, at) => apiToken(`fine${at}`)),
+			apiToken("forever", { expires_on: null }),
+		];
+		const { connection } = await world.connectCloudflare(account, token);
+		const open = async () =>
+			(await world.findingRows(connection.id)).filter(
+				(row) => row.kind.startsWith("api_token") && row.resolved_at === null,
+			);
+		expect((await open()).map((row) => row.subject)).toEqual(["API token forever"]);
+
+		// Page one sent again for page two: the list never reached the token, so nothing closes.
+		fake.apiTokensRepeatPage = 1;
 		await world.scanDue([connection.id]);
 		expect((await open()).map((row) => row.subject)).toEqual(["API token forever"]);
 		expect(await world.tokensOutcome(connection.id)).toBe("invalid_response");

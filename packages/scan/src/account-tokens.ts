@@ -56,6 +56,9 @@ const tokensResponse = z.object({
 	result_info: z.object({
 		per_page: z.number().int().positive(),
 		total_count: z.number().int().nonnegative(),
+		// Checked when present, so a page sent twice, or one that is not what it says, is caught.
+		page: z.number().int().positive().optional(),
+		count: z.number().int().nonnegative().optional(),
 	}),
 });
 
@@ -68,6 +71,7 @@ export async function listAccountTokens(
 		throw new UpstreamError("cloudflare", "not_found", "That is not a Cloudflare account id");
 	}
 	const tokens: AccountToken[] = [];
+	const seen = new Set<string>();
 	let total: number | undefined;
 	for (let page = 1; ; page++) {
 		if (page > MAX_PAGES) throw inconsistent("cloudflare kept sending more pages");
@@ -88,10 +92,19 @@ export async function listAccountTokens(
 		// The count is read once: a list that changes size while it is read is read again next scan,
 		// rather than judged from pages that disagree.
 		total ??= info.total_count;
-		if (info.total_count !== total || body.result.length > info.per_page) {
+		if (
+			info.total_count !== total ||
+			body.result.length > info.per_page ||
+			(info.page !== undefined && info.page !== page) ||
+			(info.count !== undefined && info.count !== body.result.length)
+		) {
 			throw inconsistent("cloudflare's token pages disagree with each other");
 		}
 		for (const item of body.result) {
+			// A token met twice means a page was repeated or the list moved under the read: counting it
+			// twice would make the list look complete while another token was never read.
+			if (seen.has(item.id)) throw inconsistent("cloudflare sent a token twice");
+			seen.add(item.id);
 			tokens.push({
 				id: item.id,
 				status: item.status,

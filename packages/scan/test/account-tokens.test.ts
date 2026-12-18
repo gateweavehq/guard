@@ -147,6 +147,38 @@ describe("listAccountTokens", () => {
 		});
 	});
 
+	it("fails when a page is sent twice, rather than count its tokens twice", async () => {
+		// Page one, again, where page two was asked for: [A, A] would add up to the count of two.
+		const { fetch } = fakeFetch(() =>
+			json({
+				success: true,
+				result: [record("A")],
+				result_info: { per_page: 1, count: 1, total_count: 2 },
+			}),
+		);
+		await expect(listAccountTokens(credentials, { fetch })).rejects.toMatchObject({
+			failure: "invalid_response",
+		});
+	});
+
+	it.each([
+		["a page number it did not ask for", { page: 1, per_page: 1, count: 1, total_count: 2 }],
+		["a count that is not the page's", { page: 2, per_page: 1, count: 3, total_count: 2 }],
+	])("fails on %s", async (_, second) => {
+		const { fetch } = fakeFetch((request) =>
+			new URL(request.url).searchParams.get("page") === "1"
+				? json({
+						success: true,
+						result: [record("A")],
+						result_info: { page: 1, per_page: 1, count: 1, total_count: 2 },
+					})
+				: json({ success: true, result: [record("B")], result_info: second }),
+		);
+		await expect(listAccountTokens(credentials, { fetch })).rejects.toMatchObject({
+			failure: "invalid_response",
+		});
+	});
+
 	it("fails when the count changes between pages", async () => {
 		const { fetch } = fakeFetch((request) => {
 			const n = Number(new URL(request.url).searchParams.get("page"));
