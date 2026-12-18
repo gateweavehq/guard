@@ -142,7 +142,7 @@ Findings screens, and the schemas both agree on are in `apps/web/src/lib/connect
 Cloudflare refreshes an account's Security Insights on its own schedule (every 7 days on Free), so
 reading them right after a fix would still show the problem. For a Cloudflare account, "Scan now"
 (the page's button and the MCP tool `start_scan`) therefore asks Cloudflare to scan first, waits for
-it, and only then reads (`cloudflareScanFirst` in `server/connections/scan.ts`, on
+it, and only then reads (`cloudflareScanFirst` in `server/connections/cloudflare-scan.ts`, on
 `packages/scan/src/insight-scans.ts`). The daily scans and the scan after connecting never do:
 they read the insights as Cloudflare last left them, and spend nothing.
 
@@ -152,15 +152,23 @@ they read the insights as Cloudflare last left them, and spend nothing.
   enforces itself.
 - **First it lists the account's scans** (`GET` on the same path, which also gives the quota). A
   scan still running, one Guard started a few minutes ago or one started in the dashboard, is waited
-  on instead of starting another. When the list says none are left, nothing is started.
-- **It waits up to a minute**, looking every 5 seconds with the same `GET`. A scan that has not
-  finished by then is said to be running: the page asks to press "Scan now" again in a few minutes,
-  which waits on that scan rather than starting another. A failed look ends the wait.
+  on instead of starting another. When the list says none are left, or the list itself is rate
+  limited, nothing is started.
+- **It has one minute, all of it**: the list, the start and the wait, each response's body
+  included, end together under one deadline (an abort signal), so a request that stalls cannot hold
+  the connection's claim. It looks every 5 seconds with the same `GET`. A scan that has not finished
+  by then is said to be running: the page asks to press "Scan now" again in a few minutes, which
+  waits on that scan rather than starting another. A failed look ends the wait. A start Guard cannot
+  follow to its end, because a look failed before any saw it or the minute ran out, is
+  `unconfirmed`, never `running`.
+- **The quota shown is a fresh one or none.** After a start, or a start that failed, only a list
+  read after it is shown. After a `429`, only a read that agrees none are left. Otherwise the quota
+  is null and the page says nothing of it, rather than a count from before.
 - **Every refusal is an outcome, never a retry.** `403` on the start is `needs_permission`, `429`
   is `quota_spent` (followed by one `GET` to say when the next may start, never another `POST`),
   anything else is `failed`. Guard's own read goes on in every case, and the page and `start_scan`
-  say which it was (`cloudflareScan`: `completed`, `running`, `needs_permission`, `quota_spent` or
-  `failed`), with the scans left or the time the next may start.
+  say which it was (`cloudflareScan`: `completed`, `running`, `needs_permission`, `quota_spent`,
+  `failed` or `unconfirmed`), with the scans left or the time the next may start when known.
 - **The permission is not settled yet.** Cloudflare's API specification names no token permission
   for the account-level start (checked 2026-12-18), and the zone-level start (`POST
   /zones/{id}/security-center/insights/scans`) takes Zone › Zone Settings › Edit, a write

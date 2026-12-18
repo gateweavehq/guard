@@ -99,6 +99,8 @@ const TEXT = {
 			"Cloudflare allows 5 scans of an account in 24 hours, and they are used. Guard read the insights as Cloudflare last left them.",
 		failed:
 			"Cloudflare's own scan could not be started, so Guard read the insights as Cloudflare last left them.",
+		unconfirmed:
+			"Guard asked Cloudflare to scan the account but could not see how it went, so a recent fix may not show yet. Scan again in a few minutes: Guard waits for a scan that is running instead of starting another.",
 		left: (available: string, limit: string) =>
 			`${available} of ${limit} Cloudflare scans left for the next 24 hours.`,
 		nextAt: (when: string) => `The next can start ${when}.`,

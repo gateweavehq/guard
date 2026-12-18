@@ -265,18 +265,21 @@ export interface CloudflareScanQuotaView {
  * scan finished, so the read includes fixes made since Cloudflare last looked. `running`: it had
  * not finished when Guard stopped waiting, so the read may not yet. `needs_permission`: the token
  * may not start one. `quota_spent`: the account's 5 for the last 24 hours are used. `failed`:
- * Cloudflare could not be asked. In every case but `completed`, Guard read the insights as they
- * were.
+ * Cloudflare could not be asked. `unconfirmed`: Guard asked, but could not see how it went, since
+ * a look failed or the time ran out. In every case but `completed`, Guard read the insights as
+ * they were.
  */
 export type CloudflareScanState =
 	| "completed"
 	| "running"
 	| "needs_permission"
 	| "quota_spent"
-	| "failed";
+	| "failed"
+	| "unconfirmed";
 
 export interface CloudflareScanView {
 	state: CloudflareScanState;
+	/** Null when no read after the last thing spent says it, rather than a count from before. */
 	quota: CloudflareScanQuotaView | null;
 }
 

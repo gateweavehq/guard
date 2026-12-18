@@ -489,9 +489,16 @@ export function createGuardServer(access: GuardAccess): McpServer {
 				cloudflareScan: z
 					.object({
 						state: z
-							.enum(["completed", "running", "needs_permission", "quota_spent", "failed"])
+							.enum([
+								"completed",
+								"running",
+								"needs_permission",
+								"quota_spent",
+								"failed",
+								"unconfirmed",
+							])
 							.describe(
-								"completed: Cloudflare's scan finished first, so the result includes recent fixes. running: it had not finished; a later start_scan waits for it rather than starting another. needs_permission: the token may not start one (it needs Zone Settings Write). quota_spent: the account's 5 for 24 hours are used. failed: Cloudflare could not be asked. In all but completed, the insights were read as Cloudflare last left them.",
+								"completed: Cloudflare's scan finished first, so the result includes recent fixes. running: it had not finished; a later start_scan waits for it rather than starting another. needs_permission: the token may not start one (it needs Zone Settings Write). quota_spent: the account's 5 for 24 hours are used. failed: Cloudflare could not be asked. unconfirmed: Guard asked, but could not see how it went (a look failed or the minute ran out). In all but completed, the insights were read as Cloudflare last left them.",
 							),
 						quota: z
 							.object({
@@ -503,7 +510,8 @@ export function createGuardServer(access: GuardAccess): McpServer {
 									.nullable()
 									.describe("When the next may start (ISO 8601), or null if unknown."),
 							})
-							.nullable(),
+							.nullable()
+							.describe("What is left of the account's scans, or null when no fresh read says it."),
 					})
 					.optional()
 					.describe("Cloudflare's own scan, for a Cloudflare account only."),

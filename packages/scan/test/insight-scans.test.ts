@@ -155,6 +155,24 @@ describe("waitForInsightScan", () => {
 		};
 	}
 
+	it("ends the pause between two looks when the caller's signal aborts", async () => {
+		const { fetch, requests } = fakeFetch(() =>
+			scans([{ scan_id: "mine", started_at: "2026-12-18T10:00:00Z", status: "in_progress" }]),
+		);
+		const caller = new AbortController();
+		const began = Date.now();
+		const waiting = waitForInsightScan(
+			account,
+			"mine",
+			{ timeoutMs: 60_000, intervalMs: 30_000 },
+			{ fetch, signal: caller.signal },
+		);
+		setTimeout(() => caller.abort(new Error("time is up")), 20);
+		await expect(waiting).rejects.toThrow("time is up");
+		expect(Date.now() - began).toBeLessThan(5_000);
+		expect(requests).toHaveLength(1);
+	});
+
 	it("looks until the scan has finished", async () => {
 		let looks = 0;
 		const { fetch, requests } = fakeFetch(() => {

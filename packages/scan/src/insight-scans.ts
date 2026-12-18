@@ -195,12 +195,30 @@ export type InsightScanWait =
 			readonly last: InsightScans | null;
 	  };
 
-const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** Settles when `ms` have passed, or rejects with the abort when `signal` aborts first. */
+function realSleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+	return new Promise<void>((resolve, reject) => {
+		if (signal?.aborted) return reject(signal.reason);
+		const stop = () => {
+			clearTimeout(timer);
+			reject(signal?.reason);
+		};
+		const timer = setTimeout(() => {
+			signal?.removeEventListener("abort", stop);
+			resolve();
+		}, ms);
+		signal?.addEventListener("abort", stop, { once: true });
+	});
+}
 
 /**
  * Looks at the account's scans until this one has finished, or until `timeoutMs` has passed. It
  * only reads. A failed look ends the wait instead of being tried again, since what failed (a
  * refusal, a rate limit) would fail the same way a few seconds later.
+ *
+ * `timeoutMs` is checked between looks, so it does not bound a look that stalls: a caller that
+ * needs a hard end passes `options.signal`, which ends a look, its body and the pause between two
+ * looks, and throws the abort.
  */
 export async function waitForInsightScan(
 	account: Account,
@@ -209,7 +227,7 @@ export async function waitForInsightScan(
 	options: FetchOptions = {},
 ): Promise<InsightScanWait> {
 	const now = wait.now ?? Date.now;
-	const sleep = wait.sleep ?? realSleep;
+	const sleep = wait.sleep ?? ((ms: number) => realSleep(ms, options.signal));
 	const deadline = now() + wait.timeoutMs;
 	let last: InsightScans | null = null;
 	for (;;) {
