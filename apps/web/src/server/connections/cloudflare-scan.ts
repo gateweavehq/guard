@@ -53,8 +53,16 @@ export async function cloudflareScanFirst(
 ): Promise<CloudflareScanView> {
 	const clock = wait.now ?? Date.now;
 	const deadlineAt = clock() + wait.timeoutMs;
-	const deadline = AbortSignal.timeout(wait.timeoutMs);
-	const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+	// A timer of our own rather than AbortSignal.timeout, so the deadline runs on the same clock
+	// as everything else here, which tests can then move on by hand.
+	const deadline = new AbortController();
+	const timer = setTimeout(
+		() => deadline.abort(new DOMException("Cloudflare's scan took too long", "TimeoutError")),
+		wait.timeoutMs,
+	);
+	const signal = options.signal
+		? AbortSignal.any([options.signal, deadline.signal])
+		: deadline.signal;
 	const bounded: FetchOptions = { ...options, signal };
 	// Whether a start may have been asked for: past this, an unknown end is `unconfirmed`.
 	let asked = false;
@@ -120,5 +128,7 @@ export async function cloudflareScanFirst(
 		if (options.signal?.aborted) throw error;
 		// The time ran out (or something of ours failed): what is known is said, nothing more.
 		return { state: asked ? "unconfirmed" : "failed", quota: null };
+	} finally {
+		clearTimeout(timer);
 	}
 }
