@@ -170,9 +170,16 @@ export async function listZones(account: Credentials, options: FetchOptions = {}
 				plan: zone.plan?.name ?? null,
 			});
 		}
-		// A page shorter than asked for is not the end: only the count is.
 		if (zones.length === total) return zones;
-		if (zones.length > total || body.result.length === 0) throw unexpected();
+		// Not done by the count, yet a short page, or no page left by the page count: the answer
+		// contradicts itself, and the zones it leaves out would have their findings closed.
+		if (
+			zones.length > total ||
+			body.result.length < info.per_page ||
+			(info.total_pages !== undefined && page >= info.total_pages)
+		) {
+			throw unexpected();
+		}
 	}
 }
 

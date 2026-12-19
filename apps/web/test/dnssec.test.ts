@@ -1,3 +1,4 @@
+import { utcDay } from "@gateweave/guard-scan";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cloudflareToken, startWorld, type World } from "./connections-world";
 
@@ -162,6 +163,14 @@ describe("DNSSEC of an account's zones", () => {
 		const zone = world.upstream.addZone(account, "odd.example", {
 			dnssec: { status: "disabled", modified_on: null },
 		});
+		// Real counts to keep: what the WAF blocked on each of the last days.
+		for (let back = 1; back <= 3; back++) {
+			zone.days[utcDay(Date.now() - back * 86_400_000)] = {
+				actions: [{ action: "block", source: "firewallCustom", count: 10 * back }],
+				countries: [{ name: "US", action: "block", count: 10 * back }],
+				hosts: [{ name: zone.name, action: "block", count: 10 * back }],
+			};
+		}
 		const { connection } = await world.connectCloudflare(account, token);
 		const open = async () =>
 			(await world.findingRows(connection.id)).filter(
@@ -171,6 +180,8 @@ describe("DNSSEC of an account's zones", () => {
 		const zonesBefore = await world.trafficZones(connection.id);
 		const countsBefore = await world.trafficRows(connection.id);
 		expect(zonesBefore.map((row) => row.name)).toEqual(["odd.example"]);
+		expect(countsBefore.length).toBeGreaterThan(0);
+		expect(countsBefore.some((row) => row.count === 30)).toBe(true);
 
 		// "active " is not "active": read as not active, the zone would drop out of the scan.
 		zone.status = "active ";

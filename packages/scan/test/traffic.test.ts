@@ -78,25 +78,26 @@ describe("listZones", () => {
 		expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
 	});
 
-	it("reads on past a short page, until the count says the list is done", async () => {
-		const zone = (n: number) => ({
-			id: n.toString(16).padStart(32, "0"),
-			name: `s${n}.example`,
-			status: "active",
-		});
+	it.each([
+		// One zone on a page of 50 while the count says two: a short page that is not the last.
+		["a short page before the count is reached", { per_page: 50, count: 1, total_count: 2 }],
+		// The answer the earlier test accepted: one page by its own count, yet two zones by the other.
+		["a page past total_pages", { per_page: 50, count: 1, total_count: 2, total_pages: 1 }],
+	])("fails rather than ask on past %s", async (_, info) => {
 		const { fetch, requests } = fakeFetch((request) => {
 			const page = Number(new URL(request.url).searchParams.get("page"));
 			return json({
 				success: true,
-				result: [zone(page)],
-				result_info: { page, per_page: 50, count: 1, total_count: 2, total_pages: 1 },
+				result: [
+					{ id: page.toString(16).padStart(32, "0"), name: `s${page}.example`, status: "active" },
+				],
+				result_info: { page, ...info },
 			});
 		});
-		expect((await listZones(credentials, { fetch })).map((found) => found.name)).toEqual([
-			"s1.example",
-			"s2.example",
-		]);
-		expect(requests).toHaveLength(2);
+		await expect(listZones(credentials, { fetch })).rejects.toMatchObject({
+			failure: "invalid_response",
+		});
+		expect(requests).toHaveLength(1);
 	});
 
 	it.each([

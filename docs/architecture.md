@@ -315,8 +315,9 @@ zone's read the same way. Zones are read six at a time, within 20 seconds of a s
 (`DNSSEC_CONCURRENCY`, `DNSSEC_BUDGET_MS`); at the deadline, requests still running are called off,
 and every zone not read by then is held for the next scan, so a slow Cloudflare never keeps a scan
 past its lease. The zone list itself is read to the end its `result_info.total_count` names, and
-fails, holding everything, when the count is missing, its `total_pages` disagrees with it, a page is
-sent twice or is not the one asked for, or a zone's status is not one Cloudflare names (`active `
+fails, holding everything, when the count is missing, its `total_pages` disagrees with it, a page
+comes up short or past `total_pages` before the count is reached, a page is sent twice or is not
+the one asked for, or a zone's status is not one Cloudflare names (`active `
 with a space included): a zone left out would have its findings closed and its stored traffic
 deleted. How the last read went is kept in `connection.dnssec_outcome`: `ok`,
 `partial` when some zones could be read and others not (a token scoped to some zones), or the failure
