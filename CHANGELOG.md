@@ -10,6 +10,47 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-19
+
+Guard now runs two checks of its own next to Cloudflare's Security Insights: account API tokens that
+never expire or are no longer used, and zones whose DNSSEC is off, stuck pending or in error. Both
+need an optional read permission and stay silent without it. There is one additive migration, which
+a deploy applies.
+
+### Added
+
+- **Account API tokens.** Each scan of a Cloudflare connection lists the account's API tokens and
+  raises `api_token_no_expiry` (moderate) for an active token with no expiry, and `api_token_unused`
+  (low) for one last used more than 90 days ago, or never used and made more than 30 days ago. Only a
+  token's id, status and dates are kept: never its name, policies, IP conditions, creator or any part
+  of its value. It needs Account > Account API Tokens > Read, which is optional; without it, or when
+  any page of the list fails, the token findings are held, neither raised nor closed.
+  ([#105](https://github.com/gateweavehq/guard/pull/105))
+- **DNSSEC of the account's zones.** For each zone, Guard reads the DNSSEC state and raises
+  `dnssec_off` (low), `dnssec_pending` (low, after 7 days pending), `dnssec_ds_left` (moderate,
+  DNSSEC off but the DS record still at the registrar for more than 7 days) or `dnssec_error`
+  (moderate). Only the state and its date are kept. It needs Zone > DNS > Read on all zones, which is
+  optional; the connections page says when it is missing. A zone that cannot be read, an incomplete
+  or contradictory zone list, or a missing date keeps the existing findings as they are. Requests run
+  with bounded concurrency inside a time budget, so a slow account cannot hold up the scan.
+  ([#106](https://github.com/gateweavehq/guard/pull/106))
+
+### Fixed
+
+- **Dates in the page's language.** Relative times and dates follow the UI language instead of the
+  browser's, so an English page no longer shows German dates, and the server and browser renders
+  match. ([#103](https://github.com/gateweavehq/guard/pull/103))
+- **The permission "Scan now" names.** When Cloudflare refuses the account-level scan, Guard now
+  names Account > Security Center Insights > Edit, as Cloudflare documents, instead of Zone Settings
+  Write. ([#103](https://github.com/gateweavehq/guard/pull/103))
+
+### Upgrading
+
+- **One migration applies at deploy.** `0018` adds a nullable `connection.dnssec_outcome` column.
+  It is additive and needs no backfill.
+- To turn on the new checks for a self-hosted copy, add the two optional read permissions to the
+  Cloudflare token; `docs/self-hosting.md` lists them.
+
 ## [0.9.0] - 2026-12-18
 
 "Scan now" asks Cloudflare to run its own scan first, so a fix can show up within minutes instead of
