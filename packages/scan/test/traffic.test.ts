@@ -161,6 +161,40 @@ describe("listZones", () => {
 		},
 	);
 
+	it("fails when the page size and page count change between pages", async () => {
+		// Each page agrees with itself; together they do not, and page two is past the first's count.
+		const { fetch } = fakeFetch((request) => {
+			const page = Number(new URL(request.url).searchParams.get("page"));
+			const zone = {
+				id: page.toString(16).padStart(32, "0"),
+				name: `s${page}.example`,
+				status: "active",
+			};
+			return json({
+				success: true,
+				result: [zone],
+				result_info:
+					page === 1
+						? { page: 1, per_page: 1, count: 1, total_count: 2, total_pages: 2 }
+						: { page: 2, per_page: 2, count: 1, total_count: 2, total_pages: 1 },
+			});
+		});
+		await expect(listZones(credentials, { fetch })).rejects.toMatchObject({
+			failure: "invalid_response",
+		});
+	});
+
+	it("reads an empty account whose answer says no pages", async () => {
+		const { fetch } = fakeFetch(() =>
+			json({
+				success: true,
+				result: [],
+				result_info: { page: 1, per_page: 50, count: 0, total_count: 0, total_pages: 0 },
+			}),
+		);
+		expect(await listZones(credentials, { fetch })).toEqual([]);
+	});
+
 	it("reads an empty account whose answer says one page", async () => {
 		const { fetch } = fakeFetch(() =>
 			json({

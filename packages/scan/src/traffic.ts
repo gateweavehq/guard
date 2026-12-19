@@ -128,6 +128,7 @@ export async function listZones(account: Credentials, options: FetchOptions = {}
 	const zones: Zone[] = [];
 	const seen = new Set<string>();
 	let total: number | undefined;
+	let first: { per_page: number; total_pages: number | undefined } | undefined;
 	for (let page = 1; ; page++) {
 		if (page > MAX_ZONE_PAGES) {
 			throw new UpstreamError(
@@ -150,8 +151,15 @@ export async function listZones(account: Credentials, options: FetchOptions = {}
 		const info = body.result_info;
 		// The count is read once: a list that changes while it is read is read again next scan.
 		total ??= info.total_count;
+		// The page size and the page count are read once too: an answer that changes them midway
+		// cannot be trusted to have covered the list.
+		first ??= { per_page: info.per_page, total_pages: info.total_pages };
 		if (
 			info.total_count !== total ||
+			info.per_page !== first.per_page ||
+			info.total_pages !== first.total_pages ||
+			// Checked before the count can call the list done. An empty list may say 0 pages.
+			(info.total_pages !== undefined && page > Math.max(1, info.total_pages)) ||
 			body.result.length > info.per_page ||
 			(info.page !== undefined && info.page !== page) ||
 			(info.count !== undefined && info.count !== body.result.length) ||
