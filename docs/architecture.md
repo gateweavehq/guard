@@ -312,11 +312,13 @@ It needs **Zone › DNS › Read** on all zones, which is optional. A zone that 
 nothing: its finding is neither made nor closed, and the others are read. When Traffic cannot list
 the zones, all of them are held. A status Guard does not know, or a malformed date, fails that
 zone's read the same way. Zones are read six at a time, within 20 seconds of a scan
-(`DNSSEC_CONCURRENCY`, `DNSSEC_BUDGET_MS`); a zone not started by then is held for the next scan,
-so a slow Cloudflare never keeps a scan past its lease. The zone list itself is read to the end
-its `result_info.total_count` names, and fails, holding everything, when the count is missing, a
-page is sent twice or is not the one asked for, or a zone's status is not a word: a zone left out
-would have its findings closed. How the last read went is kept in `connection.dnssec_outcome`: `ok`,
+(`DNSSEC_CONCURRENCY`, `DNSSEC_BUDGET_MS`); at the deadline, requests still running are called off,
+and every zone not read by then is held for the next scan, so a slow Cloudflare never keeps a scan
+past its lease. The zone list itself is read to the end its `result_info.total_count` names, and
+fails, holding everything, when the count is missing, its `total_pages` disagrees with it, a page is
+sent twice or is not the one asked for, or a zone's status is not one Cloudflare names (`active `
+with a space included): a zone left out would have its findings closed and its stored traffic
+deleted. How the last read went is kept in `connection.dnssec_outcome`: `ok`,
 `partial` when some zones could be read and others not (a token scoped to some zones), or the failure
 when none could, a refusal shown before a failure that passes with time. The connections page says
 the check is off only in that last case. Only the state and its

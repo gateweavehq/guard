@@ -84,15 +84,27 @@ const notAccount = () =>
 const unexpected = () =>
 	new UpstreamError("cloudflare", "invalid_response", "cloudflare sent an unexpected answer");
 
+/** A zone's statuses as Cloudflare's API and its zone status reference name them. */
+const ZONE_STATUSES = [
+	"initializing",
+	"pending",
+	"active",
+	"moved",
+	"deleted",
+	"deactivated",
+	"read only",
+] as const;
+
 const zonesResponse = z.object({
 	success: z.literal(true),
 	result: z.array(
 		z.object({
 			id: z.string().min(1),
 			name: z.string().min(1),
-			// Any word Cloudflare uses, but a status that is not one fails the list: taken for
-			// "unknown", the zone would drop out of what is scanned and its findings would close.
-			status: z.string().min(1),
+			// Only the statuses Cloudflare names. Anything else, "active " included, fails the list:
+			// read as not active, the zone would drop out of the scan, its findings would close and
+			// its stored traffic would go.
+			status: z.enum(ZONE_STATUSES),
 			plan: z
 				.object({ name: z.string().nullish().catch(null) })
 				.nullish()
@@ -106,6 +118,7 @@ const zonesResponse = z.object({
 		total_count: z.number().int().nonnegative(),
 		page: z.number().int().positive().optional(),
 		count: z.number().int().nonnegative().optional(),
+		total_pages: z.number().int().nonnegative().optional(),
 	}),
 });
 
@@ -141,7 +154,8 @@ export async function listZones(account: Credentials, options: FetchOptions = {}
 			info.total_count !== total ||
 			body.result.length > info.per_page ||
 			(info.page !== undefined && info.page !== page) ||
-			(info.count !== undefined && info.count !== body.result.length)
+			(info.count !== undefined && info.count !== body.result.length) ||
+			(info.total_pages !== undefined && !pagesAgree(info))
 		) {
 			throw unexpected();
 		}
@@ -160,6 +174,12 @@ export async function listZones(account: Credentials, options: FetchOptions = {}
 		if (zones.length === total) return zones;
 		if (zones.length > total || body.result.length === 0) throw unexpected();
 	}
+}
+
+/** Whether the page count matches the zone count: one that does not, which is right, is unknown. */
+function pagesAgree(info: { per_page: number; total_count: number; total_pages?: number }) {
+	const pages = Math.ceil(info.total_count / info.per_page);
+	return info.total_pages === pages || (pages === 0 && info.total_pages === 1);
 }
 
 // --- GraphQL ----------------------------------------------------------------------------------

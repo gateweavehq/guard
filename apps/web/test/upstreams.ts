@@ -95,6 +95,8 @@ interface FakeAccount {
 	status?: number;
 	/** An answer to give instead of the zone list, such as 500. */
 	zonesStatus?: number;
+	/** Fields to put in the zone list's `result_info` instead of the true ones, as a broken answer. */
+	zonesInfo?: Record<string, unknown>;
 	errorsStatus?: number;
 	/** Answer GraphQL with Cloudflare's `budget` error, as an account over its limit does. */
 	budget?: boolean;
@@ -348,6 +350,7 @@ export function startUpstreams() {
 				count: result.length,
 				total_count: account.zones.length,
 				total_pages: Math.max(1, Math.ceil(account.zones.length / perPage)),
+				...account.zonesInfo,
 			},
 		});
 	}

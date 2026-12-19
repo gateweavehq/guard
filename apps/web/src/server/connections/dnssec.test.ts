@@ -160,6 +160,29 @@ describe("readConnectionDnssec", () => {
 		expect(most).toBeLessThanOrEqual(DNSSEC_CONCURRENCY);
 	});
 
+	it("stops waiting on a zone that stalls, and holds it", async () => {
+		const zones = Array.from({ length: 3 }, (_, at) => ({
+			...ZONE,
+			id: at.toString(16).padStart(32, "0"),
+		}));
+		// An upstream that never answers, until the request is called off.
+		const fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
+			new Promise<Response>((_, reject) => {
+				init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+			})) as typeof globalThis.fetch;
+		const started = Date.now();
+		const read = await readConnectionDnssec(ACCOUNT, "t", { fetch }, zones, NOW, {
+			concurrency: 2,
+			budgetMs: 20,
+		});
+		expect(Date.now() - started).toBeLessThan(1_000);
+		expect(read).toEqual({
+			outcome: "unavailable",
+			findings: [],
+			held: zones.map((zone) => dnssecFingerprint(ACCOUNT, zone.id)),
+		});
+	});
+
 	it("holds the zones it had no time for, rather than judge them", async () => {
 		const zones = Array.from({ length: 10 }, (_, at) => ({
 			...ZONE,

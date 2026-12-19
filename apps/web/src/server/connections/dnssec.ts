@@ -108,8 +108,8 @@ export interface DnssecRead {
 /** How many zones are read at once: one request each, so an account of many zones fits a scan. */
 export const DNSSEC_CONCURRENCY = 6;
 /**
- * How long DNSSEC may take of a scan. Zones not started by then are held, not judged, so a slow
- * Cloudflare never keeps the scan past its lease, and the next scan reads them.
+ * How long DNSSEC may take of a scan. Zones not read by then, started or not, are held, not judged,
+ * so a slow Cloudflare never keeps the scan past its lease, and the next scan reads them.
  */
 export const DNSSEC_BUDGET_MS = 20_000;
 
@@ -136,14 +136,17 @@ export async function readConnectionDnssec(
 	},
 ): Promise<DnssecRead> {
 	if (zones === null) return { outcome: null, findings: [], held: [dnssecPrefix(accountId)] };
-	const deadline = Date.now() + limits.budgetMs;
+	// The budget also stops requests already running: a zone that stalls is held, not waited on.
+	const budget = AbortSignal.timeout(limits.budgetMs);
+	const signal = options.signal ? AbortSignal.any([options.signal, budget]) : budget;
 	type ZoneRead = { zone: Zone; dnssec: Dnssec } | { zone: Zone; failure: UpstreamFailure };
 	const read = await mapLimited(zones, limits.concurrency, async (zone): Promise<ZoneRead> => {
-		if (Date.now() >= deadline) return { zone, failure: "unavailable" };
+		if (budget.aborted) return { zone, failure: "unavailable" };
 		try {
-			return { zone, dnssec: await readDnssec({ token }, zone.id, options) };
+			return { zone, dnssec: await readDnssec({ token }, zone.id, { ...options, signal }) };
 		} catch (error) {
 			if (options.signal?.aborted) throw error;
+			if (budget.aborted) return { zone, failure: "unavailable" };
 			if (!(error instanceof UpstreamError)) {
 				console.error(`scan: dnssec ${error instanceof Error ? error.name : "failure"}`);
 			}

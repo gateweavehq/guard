@@ -129,6 +129,57 @@ describe("DNSSEC of an account's zones", () => {
 		expect(again[0]).toMatchObject({ id: first?.id, kind: "dnssec_ds_left", resolved_at: null });
 	});
 
+	it("keeps a later page's finding open when the zone list's pages and count disagree", async () => {
+		const account = nextAccount();
+		const token = cloudflareToken(84);
+		const fake = world.upstream.addAccount(account, token);
+		// 50 zones fill the first page; the one with DNSSEC off is the 51st, on the second.
+		for (let at = 0; at < 50; at++) {
+			world.upstream.addZone(account, `fine${at}.example`, {
+				dnssec: { status: "active", modified_on: "2026-01-01T00:00:00Z" },
+			});
+		}
+		world.upstream.addZone(account, "later.example", {
+			dnssec: { status: "disabled", modified_on: null },
+		});
+		const { connection } = await world.connectCloudflare(account, token);
+		const open = async () =>
+			(await world.findingRows(connection.id)).filter(
+				(row) => row.kind.startsWith("dnssec") && row.resolved_at === null,
+			);
+		expect((await open()).map((row) => row.subject)).toEqual(["later.example"]);
+
+		// The first page says the list is 50 zones long, and also two pages: it cannot be both.
+		fake.zonesInfo = { total_count: 50, total_pages: 2 };
+		await world.scanDue([connection.id]);
+		expect((await open()).map((row) => row.subject)).toEqual(["later.example"]);
+	});
+
+	it("keeps a zone's finding and stored traffic when its status is not one Cloudflare names", async () => {
+		const account = nextAccount();
+		const token = cloudflareToken(85);
+		world.upstream.addAccount(account, token);
+		const zone = world.upstream.addZone(account, "odd.example", {
+			dnssec: { status: "disabled", modified_on: null },
+		});
+		const { connection } = await world.connectCloudflare(account, token);
+		const open = async () =>
+			(await world.findingRows(connection.id)).filter(
+				(row) => row.kind.startsWith("dnssec") && row.resolved_at === null,
+			);
+		expect(await open()).toHaveLength(1);
+		const zonesBefore = await world.trafficZones(connection.id);
+		const countsBefore = await world.trafficRows(connection.id);
+		expect(zonesBefore.map((row) => row.name)).toEqual(["odd.example"]);
+
+		// "active " is not "active": read as not active, the zone would drop out of the scan.
+		zone.status = "active ";
+		await world.scanDue([connection.id]);
+		expect(await open()).toHaveLength(1);
+		expect(await world.trafficZones(connection.id)).toEqual(zonesBefore);
+		expect(await world.trafficRows(connection.id)).toEqual(countsBefore);
+	});
+
 	it("says it could not read every zone when the token covers only some", async () => {
 		const account = nextAccount();
 		const token = cloudflareToken(82);

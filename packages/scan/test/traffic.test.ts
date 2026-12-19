@@ -122,6 +122,55 @@ describe("listZones", () => {
 		});
 	});
 
+	it.each([
+		[
+			"more pages than the count fills",
+			{ page: 1, per_page: 50, count: 1, total_count: 1, total_pages: 2 },
+		],
+		[
+			"fewer pages than the count needs",
+			{ page: 1, per_page: 1, count: 1, total_count: 2, total_pages: 1 },
+		],
+	])("fails when the page count and the zone count disagree: %s", async (_, info) => {
+		const { fetch } = fakeFetch(() =>
+			json({
+				success: true,
+				result: [{ id: "a".repeat(32), name: "a.example", status: "active" }],
+				result_info: info,
+			}),
+		);
+		await expect(listZones(credentials, { fetch })).rejects.toMatchObject({
+			failure: "invalid_response",
+		});
+	});
+
+	it.each(["active ", "Active", "suspended", ""])(
+		"fails on a status Cloudflare does not name, %j, rather than drop the zone",
+		async (status) => {
+			const { fetch } = fakeFetch(() =>
+				json({
+					success: true,
+					result: [{ id: "a".repeat(32), name: "a.example", status }],
+					result_info: { page: 1, per_page: 50, count: 1, total_count: 1, total_pages: 1 },
+				}),
+			);
+			await expect(listZones(credentials, { fetch })).rejects.toMatchObject({
+				failure: "invalid_response",
+			});
+		},
+	);
+
+	it("reads an empty account whose answer says one page", async () => {
+		const { fetch } = fakeFetch(() =>
+			json({
+				success: true,
+				result: [],
+				result_info: { page: 1, per_page: 50, count: 0, total_count: 0, total_pages: 1 },
+			}),
+		);
+		expect(await listZones(credentials, { fetch })).toEqual([]);
+	});
+
 	it("fails on a status that is not a word, rather than drop the zone from the scan", async () => {
 		const { fetch } = fakeFetch(() =>
 			json({
