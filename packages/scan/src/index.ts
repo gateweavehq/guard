@@ -8,6 +8,7 @@ export {
 	parseCredentialImpactSourceProjection,
 } from "./credential-impact";
 export * from "./dependencies";
+export * from "./dnssec";
 export * from "./errors";
 export * from "./fingerprint";
 export * from "./github";

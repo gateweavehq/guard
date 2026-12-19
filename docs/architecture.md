@@ -289,6 +289,42 @@ what it is for), `policies`, `condition` (IP lists), `creator_email_at_creation`
 at the boundary and never reach the Worker; tests fail if one is stored. A finding names the token
 by its id, so neither the page nor an email carries anything a person wrote there.
 
+### DNSSEC of the account's zones
+
+Four findings of Guard's own, read on every scan of a Cloudflare connection with
+`GET /zones/{id}/dnssec` for each zone Traffic listed (`packages/scan/src/dnssec.ts`,
+`server/connections/dnssec.ts`). Security Insights has no class for a zone's DNSSEC state. The
+states are Cloudflare's ([DNSSEC states](https://developers.cloudflare.com/dns/dnssec/dnssec-states/)):
+
+- **`dnssec_off`** (low): `disabled`, with or without a `modified_on`; no date means the zone never
+  had DNSSEC, or had it deleted.
+- **`dnssec_pending`** (low): `pending`, DNSSEC turned on with no DS record at the registrar yet,
+  only once it has stood more than 7 days by a known `modified_on`. A pending zone whose date
+  Cloudflare does not give cannot be aged, so it is held: no finding opens for it, and one already
+  open is not closed. `pending-disabled` without a date is held the same way.
+- **`dnssec_ds_left`** (moderate): `pending-disabled` for more than 7 days, DNSSEC turned off with
+  the DS record still at the registrar, which can make the zone fail to resolve for validating
+  resolvers.
+- **`dnssec_error`** (moderate): `error`, at once.
+
+Each is fingerprinted `dnssec:<account>:<zone id>`, so a zone keeps one finding as its state moves.
+It needs **Zone › DNS › Read** on all zones, which is optional. A zone that cannot be read judges
+nothing: its finding is neither made nor closed, and the others are read. When Traffic cannot list
+the zones, all of them are held. A status Guard does not know, or a malformed date, fails that
+zone's read the same way. Zones are read six at a time, within 20 seconds of a scan
+(`DNSSEC_CONCURRENCY`, `DNSSEC_BUDGET_MS`); at the deadline, requests still running are called off,
+and every zone not read by then is held for the next scan, so a slow Cloudflare never keeps a scan
+past its lease. The zone list itself is read to the end its `result_info.total_count` names, and
+fails, holding everything, when the count is missing, its `total_pages` disagrees with it, a page
+comes up short or past `total_pages` before the count is reached, a page is sent twice or is not
+the one asked for, or a zone's status is not one Cloudflare names (`active `
+with a space included): a zone left out would have its findings closed and its stored traffic
+deleted. How the last read went is kept in `connection.dnssec_outcome`: `ok`,
+`partial` when some zones could be read and others not (a token scoped to some zones), or the failure
+when none could, a refusal shown before a failure that passes with time. The connections page says
+the check is off only in that last case. Only the state and its
+date are kept: the zone's keys and digests are public, but nothing here needs them.
+
 ### Protection
 
 Guard shows what each Cloudflare zone has: which protections are on, the zone's custom WAF rules,

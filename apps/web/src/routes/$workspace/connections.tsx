@@ -82,6 +82,15 @@ const TEXT = {
 		other:
 			"API tokens: the list could not be read this time. Findings about them stay as they were until the next scan.",
 	},
+	dnssecProblem: {
+		forbidden:
+			"DNSSEC: Zone › DNS › Read is missing, so this check is off. Add it to the token to see zones whose DNSSEC is off or half set up.",
+		unauthorized: "DNSSEC: Cloudflare refused the token, so this check is off.",
+		partial:
+			"DNSSEC: Guard could not read every zone, as when Zone › DNS › Read covers only some. Findings about those zones stay as they were.",
+		other:
+			"DNSSEC: the zones could not be read this time. Findings about them stay as they were until the next scan.",
+	},
 	scanNow: "Scan now",
 	enableImpact: "Enable credential impact reports",
 	disableImpact: "Disable credential impact reports",
@@ -121,7 +130,7 @@ const TEXT = {
 		steps:
 			"Create an account API token with three permissions, all read: Account › Security Center Insights › Read for this account, and, for all zones of this account, Zone › Security Center Insights › Read and Zone › Analytics › Read. Without the second, Cloudflare gives only the account's own insights, and none about its domains; without the third, Guard cannot count what the WAF and bots did. Guard asks for nothing more and only reads.",
 		optional:
-			"Three more read permissions are optional, for the Protection page, all for all zones: Zone › WAF › Read (custom, managed and rate limiting rules), Zone › Bot Management › Read (Bot Fight Mode) and Zone › Zone Settings › Read (Under Attack mode). Without them Protection says which one is missing. One more is optional, for the account: Account › Account API Tokens › Read, so Guard can say when one of its API tokens never expires or is no longer used.",
+			"Three more read permissions are optional, for the Protection page, all for all zones: Zone › WAF › Read (custom, managed and rate limiting rules), Zone › Bot Management › Read (Bot Fight Mode) and Zone › Zone Settings › Read (Under Attack mode). Without them Protection says which one is missing. One more is optional, for the account: Account › Account API Tokens › Read, so Guard can say when one of its API tokens never expires or is no longer used. And one on all zones: Zone › DNS › Read, so Guard can say when a zone's DNSSEC is off or half set up.",
 		tokenPage: "Create an account API token",
 		profilePage: "or a user API token",
 		accountId: "Account id",
@@ -238,6 +247,15 @@ function ConnectionRow({
 			: tokensOutcome === "forbidden" || tokensOutcome === "unauthorized"
 				? TEXT.tokensProblem[tokensOutcome]
 				: TEXT.tokensProblem.other;
+	const dnssecOutcome = connection.dnssecOutcome;
+	const dnssecProblem =
+		dnssecOutcome === null || dnssecOutcome === "ok"
+			? null
+			: dnssecOutcome === "forbidden" ||
+					dnssecOutcome === "unauthorized" ||
+					dnssecOutcome === "partial"
+				? TEXT.dnssecProblem[dnssecOutcome]
+				: TEXT.dnssecProblem.other;
 	const outcomeText =
 		outcome === null
 			? TEXT.neverScanned
@@ -325,6 +343,7 @@ function ConnectionRow({
 					</p>
 				)}
 				{tokensProblem && <p className="text-muted-foreground">{tokensProblem}</p>}
+				{dnssecProblem && <p className="text-muted-foreground">{dnssecProblem}</p>}
 				<p className="text-muted-foreground">
 					{connection.lastScanAt !== null && (
 						<span title={formatDateTime(connection.lastScanAt)}>

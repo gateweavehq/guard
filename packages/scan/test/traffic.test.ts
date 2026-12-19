@@ -53,7 +53,11 @@ describe("listZones", () => {
 			const result = Array.from({ length: page === 1 ? 50 : 2 }, (_, i) =>
 				zone((page - 1) * 50 + i + 1),
 			);
-			return json({ success: true, result, result_info: { page, per_page: 50, total_pages: 2 } });
+			return json({
+				success: true,
+				result,
+				result_info: { page, per_page: 50, count: result.length, total_count: 52, total_pages: 2 },
+			});
 		});
 
 		const zones = await listZones(credentials, { fetch });
@@ -72,6 +76,147 @@ describe("listZones", () => {
 		]);
 		expect(requests.every((request) => request.method === "GET")).toBe(true);
 		expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+	});
+
+	it.each([
+		// One zone on a page of 50 while the count says two: a short page that is not the last.
+		["a short page before the count is reached", { per_page: 50, count: 1, total_count: 2 }],
+		// The answer the earlier test accepted: one page by its own count, yet two zones by the other.
+		["a page past total_pages", { per_page: 50, count: 1, total_count: 2, total_pages: 1 }],
+	])("fails rather than ask on past %s", async (_, info) => {
+		const { fetch, requests } = fakeFetch((request) => {
+			const page = Number(new URL(request.url).searchParams.get("page"));
+			return json({
+				success: true,
+				result: [
+					{ id: page.toString(16).padStart(32, "0"), name: `s${page}.example`, status: "active" },
+				],
+				result_info: { page, ...info },
+			});
+		});
+		await expect(listZones(credentials, { fetch })).rejects.toMatchObject({
+			failure: "invalid_response",
+		});
+		expect(requests).toHaveLength(1);
+	});
+
+	it.each([
+		["no result_info", undefined, [1]],
+		["no total_count", { page: 1, per_page: 50, count: 1 }, [1]],
+		["a page sent twice", { per_page: 1, count: 1, total_count: 2 }, [1, 1]],
+		["a page number not asked for", { page: 1, per_page: 1, count: 1, total_count: 2 }, [1, 2]],
+		["a count that is not the page's", { page: 1, per_page: 50, count: 2, total_count: 1 }, [1]],
+	])("fails rather than call the list complete on %s", async (_, info, ids) => {
+		let call = 0;
+		const { fetch } = fakeFetch(() => {
+			const id = ids[Math.min(call++, ids.length - 1)] ?? 1;
+			return json({
+				success: true,
+				result: [
+					{ id: id.toString(16).padStart(32, "0"), name: `s${id}.example`, status: "active" },
+				],
+				result_info: info,
+			});
+		});
+		await expect(listZones(credentials, { fetch })).rejects.toMatchObject({
+			failure: "invalid_response",
+		});
+	});
+
+	it.each([
+		[
+			"more pages than the count fills",
+			{ page: 1, per_page: 50, count: 1, total_count: 1, total_pages: 2 },
+		],
+		[
+			"fewer pages than the count needs",
+			{ page: 1, per_page: 1, count: 1, total_count: 2, total_pages: 1 },
+		],
+	])("fails when the page count and the zone count disagree: %s", async (_, info) => {
+		const { fetch } = fakeFetch(() =>
+			json({
+				success: true,
+				result: [{ id: "a".repeat(32), name: "a.example", status: "active" }],
+				result_info: info,
+			}),
+		);
+		await expect(listZones(credentials, { fetch })).rejects.toMatchObject({
+			failure: "invalid_response",
+		});
+	});
+
+	it.each(["active ", "Active", "suspended", ""])(
+		"fails on a status Cloudflare does not name, %j, rather than drop the zone",
+		async (status) => {
+			const { fetch } = fakeFetch(() =>
+				json({
+					success: true,
+					result: [{ id: "a".repeat(32), name: "a.example", status }],
+					result_info: { page: 1, per_page: 50, count: 1, total_count: 1, total_pages: 1 },
+				}),
+			);
+			await expect(listZones(credentials, { fetch })).rejects.toMatchObject({
+				failure: "invalid_response",
+			});
+		},
+	);
+
+	it("fails when the page size and page count change between pages", async () => {
+		// Each page agrees with itself; together they do not, and page two is past the first's count.
+		const { fetch } = fakeFetch((request) => {
+			const page = Number(new URL(request.url).searchParams.get("page"));
+			const zone = {
+				id: page.toString(16).padStart(32, "0"),
+				name: `s${page}.example`,
+				status: "active",
+			};
+			return json({
+				success: true,
+				result: [zone],
+				result_info:
+					page === 1
+						? { page: 1, per_page: 1, count: 1, total_count: 2, total_pages: 2 }
+						: { page: 2, per_page: 2, count: 1, total_count: 2, total_pages: 1 },
+			});
+		});
+		await expect(listZones(credentials, { fetch })).rejects.toMatchObject({
+			failure: "invalid_response",
+		});
+	});
+
+	it("reads an empty account whose answer says no pages", async () => {
+		const { fetch } = fakeFetch(() =>
+			json({
+				success: true,
+				result: [],
+				result_info: { page: 1, per_page: 50, count: 0, total_count: 0, total_pages: 0 },
+			}),
+		);
+		expect(await listZones(credentials, { fetch })).toEqual([]);
+	});
+
+	it("reads an empty account whose answer says one page", async () => {
+		const { fetch } = fakeFetch(() =>
+			json({
+				success: true,
+				result: [],
+				result_info: { page: 1, per_page: 50, count: 0, total_count: 0, total_pages: 1 },
+			}),
+		);
+		expect(await listZones(credentials, { fetch })).toEqual([]);
+	});
+
+	it("fails on a status that is not a word, rather than drop the zone from the scan", async () => {
+		const { fetch } = fakeFetch(() =>
+			json({
+				success: true,
+				result: [{ id: "a".repeat(32), name: "a.example", status: 7 }],
+				result_info: { page: 1, per_page: 50, count: 1, total_count: 1 },
+			}),
+		);
+		await expect(listZones(credentials, { fetch })).rejects.toMatchObject({
+			failure: "invalid_response",
+		});
 	});
 
 	it("turns a refusal into a failure that names no body", async () => {
@@ -541,7 +686,13 @@ describe("what Guard asks about a visitor", () => {
 		await probeTraffic(credentials, ZONE_A, { fetch });
 		await readRules(credentials, ZONE_A, "2026-11-13", { fetch });
 		await listZones(credentials, {
-			fetch: fakeFetch(() => json({ success: true, result: [] })).fetch,
+			fetch: fakeFetch(() =>
+				json({
+					success: true,
+					result: [],
+					result_info: { page: 1, per_page: 50, count: 0, total_count: 0 },
+				}),
+			).fetch,
 		});
 
 		expect(queries.length).toBeGreaterThanOrEqual(5);

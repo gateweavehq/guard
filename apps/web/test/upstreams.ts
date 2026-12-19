@@ -81,6 +81,10 @@ export interface FakeZone {
 	permissions: { waf: boolean; bots: boolean; settings: boolean };
 	/** An HTTP status to answer a part with instead, such as 500. */
 	protectionStatus: Partial<Record<ProtectionPart, number>>;
+	/** The zone's DNSSEC state, or undefined when the token may not read it (403, no DNS › Read). */
+	dnssec?: { status: string; modified_on: string | null };
+	/** An HTTP status to answer the DNSSEC read with instead, such as 503. */
+	dnssecStatus?: number;
 }
 
 interface FakeAccount {
@@ -91,6 +95,8 @@ interface FakeAccount {
 	status?: number;
 	/** An answer to give instead of the zone list, such as 500. */
 	zonesStatus?: number;
+	/** Fields to put in the zone list's `result_info` instead of the true ones, as a broken answer. */
+	zonesInfo?: Record<string, unknown>;
 	errorsStatus?: number;
 	/** Answer GraphQL with Cloudflare's `budget` error, as an account over its limit does. */
 	budget?: boolean;
@@ -329,9 +335,10 @@ export function startUpstreams() {
 		const url = new URL(request.url);
 		const page = Number(url.searchParams.get("page") ?? 1);
 		const perPage = Number(url.searchParams.get("per_page") ?? 20);
+		const result = account.zones.slice((page - 1) * perPage, page * perPage);
 		return Response.json({
 			success: true,
-			result: account.zones.slice((page - 1) * perPage, page * perPage).map((zone) => ({
+			result: result.map((zone) => ({
 				id: zone.id,
 				name: zone.name,
 				status: zone.status,
@@ -340,7 +347,10 @@ export function startUpstreams() {
 			result_info: {
 				page,
 				per_page: perPage,
+				count: result.length,
+				total_count: account.zones.length,
 				total_pages: Math.max(1, Math.ceil(account.zones.length / perPage)),
+				...account.zonesInfo,
 			},
 		});
 	}
@@ -391,6 +401,11 @@ export function startUpstreams() {
 						result: { id: "security_level", value: zone.securityLevel },
 					}),
 				);
+			case "dnssec":
+				if (zone.dnssecStatus) return new Response(null, { status: zone.dnssecStatus });
+				return zone.dnssec
+					? Response.json({ success: true, result: { ...zone.dnssec, digest: "48E9", ds: "DS" } })
+					: Response.json({ success: false }, { status: 403 });
 			default:
 				return Response.json({ success: false }, { status: 404 });
 		}

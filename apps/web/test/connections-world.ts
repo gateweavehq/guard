@@ -185,6 +185,14 @@ export class World {
 		return row?.tokens_outcome ?? null;
 	}
 
+	async dnssecOutcome(connectionId: string) {
+		const row = await this.guard.db
+			.prepare("SELECT dnssec_outcome FROM connection WHERE id = ?1")
+			.bind(connectionId)
+			.first<{ dnssec_outcome: string | null }>();
+		return row?.dnssec_outcome ?? null;
+	}
+
 	async protection(person: Person = this.owner, slug = this.slug) {
 		const response = await this.guard.fetch(`${origin}/api/protection/${slug}`, {
 			headers: person.headers,

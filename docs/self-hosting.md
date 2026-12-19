@@ -257,7 +257,9 @@ Zone › WAF › Read (custom, managed and rate limiting rules), Zone › Bot Ma
 Mode) and Zone › Zone Settings › Read (Under Attack mode). Without one, Protection says which is missing
 and the rest still works. One more is optional for the account: Account › Account API Tokens › Read,
 for findings about its API tokens that never expire or are no longer used; Guard keeps only their
-ids and dates. A scan costs Cloudflare five more requests a zone; on Workers Paid
+ids and dates. And one on all zones: Zone › DNS › Read, for zones whose DNSSEC is off or half set
+up; Guard keeps only each zone's DNSSEC state and when it changed. A scan costs Cloudflare five more
+requests a zone for Protection, and one for DNSSEC; on Workers Paid
 (10,000 subrequests an invocation) that is no limit for an account of a few hundred zones, but on the
 Free plan's 50 only a few zones fit. Guard never reads or stores a rule's expression, which can hold
 secrets. Guard stores those counts per day and zone for 90 days, and never an

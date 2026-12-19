@@ -127,6 +127,11 @@ export interface ConnectionView {
 	 * kind. Null for a repository, and until the first scan has run.
 	 */
 	tokensOutcome: string | null;
+	/**
+	 * How reading its zones' DNSSEC went, for a Cloudflare connection: `ok` or a failure kind. Null
+	 * for a repository, until the first scan, and when Traffic could not list the zones.
+	 */
+	dnssecOutcome: string | null;
 }
 
 export interface ConnectionsPage {
