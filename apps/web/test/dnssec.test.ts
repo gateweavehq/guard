@@ -72,6 +72,12 @@ describe("DNSSEC of an account's zones", () => {
 		expect((await open()).map((row) => row.kind)).toEqual(["dnssec_pending"]);
 		expect(await world.dnssecOutcome(connection.id)).toBe("invalid_response");
 
+		// The date gone, the zone cannot be aged: the finding stays open, it is not closed.
+		pending.dnssec = { status: "pending", modified_on: null };
+		await world.scanDue([connection.id]);
+		expect((await open()).map((row) => row.kind)).toEqual(["dnssec_pending"]);
+		const pendingRow = (await open())[0];
+
 		// Without DNS › Read, the finding stays and the connection page says the check is off.
 		pending.dnssec = undefined;
 		await world.scanDue([connection.id]);
@@ -79,5 +85,30 @@ describe("DNSSEC of an account's zones", () => {
 		expect(await world.dnssecOutcome(connection.id)).toBe("forbidden");
 		const page = await world.page(`/${world.slug}/connections`);
 		expect(page.text).toContain("Zone › DNS › Read is missing, so this check is off");
+
+		// Turned on at last, the same row closes.
+		pending.dnssec = { status: "active", modified_on: new Date().toISOString() };
+		await world.scanDue([connection.id]);
+		expect(await open()).toEqual([]);
+		const rows = (await world.findingRows(connection.id)).filter((row) =>
+			row.kind.startsWith("dnssec"),
+		);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({ id: pendingRow?.id });
+		expect(rows[0]?.resolved_at).not.toBeNull();
+	});
+
+	it("says it could not read every zone when the token covers only some", async () => {
+		const account = nextAccount();
+		const token = cloudflareToken(82);
+		world.upstream.addAccount(account, token);
+		world.upstream.addZone(account, "read.example", {
+			dnssec: { status: "active", modified_on: "2026-01-01T00:00:00Z" },
+		});
+		world.upstream.addZone(account, "unread.example");
+		const { connection } = await world.connectCloudflare(account, token);
+		expect(await world.dnssecOutcome(connection.id)).toBe("partial");
+		const page = await world.page(`/${world.slug}/connections`);
+		expect(page.text).toContain("Guard could not read every zone");
 	});
 });

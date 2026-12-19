@@ -86,8 +86,10 @@ const TEXT = {
 		forbidden:
 			"DNSSEC: Zone › DNS › Read is missing, so this check is off. Add it to the token to see zones whose DNSSEC is off or half set up.",
 		unauthorized: "DNSSEC: Cloudflare refused the token, so this check is off.",
+		partial:
+			"DNSSEC: Guard could not read every zone, as when Zone › DNS › Read covers only some. Findings about those zones stay as they were.",
 		other:
-			"DNSSEC: some zones could not be read this time. Findings about them stay as they were until the next scan.",
+			"DNSSEC: the zones could not be read this time. Findings about them stay as they were until the next scan.",
 	},
 	scanNow: "Scan now",
 	enableImpact: "Enable credential impact reports",
@@ -249,7 +251,9 @@ function ConnectionRow({
 	const dnssecProblem =
 		dnssecOutcome === null || dnssecOutcome === "ok"
 			? null
-			: dnssecOutcome === "forbidden" || dnssecOutcome === "unauthorized"
+			: dnssecOutcome === "forbidden" ||
+					dnssecOutcome === "unauthorized" ||
+					dnssecOutcome === "partial"
 				? TEXT.dnssecProblem[dnssecOutcome]
 				: TEXT.dnssecProblem.other;
 	const outcomeText =

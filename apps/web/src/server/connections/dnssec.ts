@@ -94,11 +94,12 @@ export function dnssecFinding(
 
 export interface DnssecRead {
 	/**
-	 * `ok` when every zone was read, else the failure kind of the first zone that was not, so the
-	 * connections page can say when Zone › DNS › Read is missing. Null when there were no zones to
-	 * read because Traffic could not list them; Traffic says why.
+	 * `ok` when every zone was read; `partial` when some were and others were not, as with a token
+	 * scoped to some zones; else the failure kind of the first zone, when none could be read, so the
+	 * connections page can say the check is off. Null when there were no zones to read because
+	 * Traffic could not list them; Traffic says why.
 	 */
-	outcome: "ok" | UpstreamFailure | null;
+	outcome: "ok" | "partial" | UpstreamFailure | null;
 	findings: PresentFinding[];
 	/** Fingerprint prefixes this scan could not judge, whose findings stay as they are. */
 	held: string[];
@@ -115,7 +116,8 @@ export async function readConnectionDnssec(
 	if (zones === null) return { outcome: null, findings: [], held: [dnssecPrefix(accountId)] };
 	const findings: PresentFinding[] = [];
 	const held: string[] = [];
-	let outcome: "ok" | UpstreamFailure = "ok";
+	let failure: UpstreamFailure | null = null;
+	let read = 0;
 	for (const zone of zones) {
 		let dnssec: Dnssec;
 		try {
@@ -126,13 +128,22 @@ export async function readConnectionDnssec(
 				console.error(`scan: dnssec ${error instanceof Error ? error.name : "failure"}`);
 			}
 			held.push(dnssecFingerprint(accountId, zone.id));
-			if (outcome === "ok") {
-				outcome = error instanceof UpstreamError ? error.failure : "invalid_response";
-			}
+			failure ??= error instanceof UpstreamError ? error.failure : "invalid_response";
+			continue;
+		}
+		read++;
+		// A pending state with no date cannot be aged: it may be the same zone a finding was opened
+		// for days ago. It is held, so that finding is not closed; a new one still opens nothing.
+		if (
+			(dnssec.status === "pending" || dnssec.status === "pending-disabled") &&
+			!dnssec.modifiedOn
+		) {
+			held.push(dnssecFingerprint(accountId, zone.id));
 			continue;
 		}
 		const found = dnssecFinding(accountId, zone, dnssec, now);
 		if (found) findings.push(found);
 	}
+	const outcome = failure === null ? "ok" : read > 0 ? "partial" : failure;
 	return { outcome, findings, held };
 }

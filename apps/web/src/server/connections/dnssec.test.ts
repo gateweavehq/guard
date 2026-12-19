@@ -82,9 +82,36 @@ describe("readConnectionDnssec", () => {
 		const read = await readConnectionDnssec(ACCOUNT, "t", { fetch }, [ZONE, other], NOW);
 		expect(read.held).toEqual([dnssecFingerprint(ACCOUNT, ZONE.id)]);
 		expect(read.findings.map((found) => found.subject)).toEqual(["blog.example"]);
-		// The page says the permission is missing, even when another zone could be read.
-		expect(read.outcome).toBe("forbidden");
+		// Another zone was read, so the check is not off: it could not read them all.
+		expect(read.outcome).toBe("partial");
 	});
+
+	it("says forbidden when no zone could be read", async () => {
+		const fetch = (async () => new Response(null, { status: 403 })) as typeof globalThis.fetch;
+		const read = await readConnectionDnssec(ACCOUNT, "t", { fetch }, [ZONE], NOW);
+		expect(read).toEqual({
+			outcome: "forbidden",
+			findings: [],
+			held: [dnssecFingerprint(ACCOUNT, ZONE.id)],
+		});
+	});
+
+	it.each(["pending", "pending-disabled"])(
+		"holds a %s zone whose date is not given, rather than close what is open",
+		async (status) => {
+			const fetch = (async () =>
+				Response.json({
+					success: true,
+					result: { status, modified_on: null },
+				})) as typeof globalThis.fetch;
+			const read = await readConnectionDnssec(ACCOUNT, "t", { fetch }, [ZONE], NOW);
+			expect(read).toEqual({
+				outcome: "ok",
+				findings: [],
+				held: [dnssecFingerprint(ACCOUNT, ZONE.id)],
+			});
+		},
+	);
 
 	it("says ok when every zone was read", async () => {
 		const fetch = (async () =>
