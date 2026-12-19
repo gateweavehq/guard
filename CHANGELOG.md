@@ -31,20 +31,20 @@ a deploy applies.
   DNSSEC off but the DS record still at the registrar for more than 7 days) or `dnssec_error`
   (moderate). Only the state and its date are kept. It needs Zone > DNS > Read on all zones, which is
   optional; the connections page says when it is missing. A zone that cannot be read, an incomplete
-  or contradictory zone list, or a missing date keeps the existing findings as they are. Requests run
+  or contradictory zone list, or a pending state with no date keeps the existing findings as they are. Requests run
   with bounded concurrency inside a time budget, so a slow account cannot hold up the scan.
   ([#106](https://github.com/gateweavehq/guard/pull/106))
 
 ### Fixed
 
 - **Dates in the page's language.** Relative times and dates follow the UI language instead of the
-  browser's, so an English page no longer shows German dates, and the server and browser renders
-  match. ([#103](https://github.com/gateweavehq/guard/pull/103))
+  browser's, so an English page no longer shows German dates, and the server and browser render in
+  the same language. ([#103](https://github.com/gateweavehq/guard/pull/103))
 - **The permission "Scan now" names.** When Cloudflare refuses the account-level scan, Guard now
   names Account > Security Center Insights > Edit, as Cloudflare documents, instead of Zone Settings
   Write. ([#103](https://github.com/gateweavehq/guard/pull/103))
 
-### Upgrading
+### If you run your own
 
 - **One migration applies at deploy.** `0018` adds a nullable `connection.dnssec_outcome` column.
   It is additive and needs no backfill.
