@@ -20,15 +20,18 @@ export interface Dnssec {
 
 const ZONE_ID = /^[0-9a-f]{32}$/;
 
-const dnssecResponse = z.object({
-	success: z.literal(true),
-	result: z.object({
-		status: z.enum(["active", "pending", "disabled", "pending-disabled", "error"]),
-		// A malformed date fails the read rather than read as unknown: an unknown date makes a pending
-		// zone too new to report, which would close a finding that is still true.
-		modified_on: z.string().datetime({ offset: true }).nullish(),
-	}),
+/**
+ * A zone's DNSSEC record as it crosses the boundary: only these two keys, so its keys, digest and
+ * DS record are dropped here. Exported for the test that holds it to that.
+ */
+export const dnssecRecord = z.object({
+	status: z.enum(["active", "pending", "disabled", "pending-disabled", "error"]),
+	// A malformed date fails the read rather than read as unknown: an unknown date makes a pending
+	// zone too new to report, which would close a finding that is still true.
+	modified_on: z.string().datetime({ offset: true }).nullish(),
 });
+
+const dnssecResponse = z.object({ success: z.literal(true), result: dnssecRecord });
 
 /** A zone's DNSSEC state. A status Cloudflare adds later is an `invalid_response`, never a guess. */
 export async function readDnssec(

@@ -333,9 +333,10 @@ export function startUpstreams() {
 		const url = new URL(request.url);
 		const page = Number(url.searchParams.get("page") ?? 1);
 		const perPage = Number(url.searchParams.get("per_page") ?? 20);
+		const result = account.zones.slice((page - 1) * perPage, page * perPage);
 		return Response.json({
 			success: true,
-			result: account.zones.slice((page - 1) * perPage, page * perPage).map((zone) => ({
+			result: result.map((zone) => ({
 				id: zone.id,
 				name: zone.name,
 				status: zone.status,
@@ -344,6 +345,8 @@ export function startUpstreams() {
 			result_info: {
 				page,
 				per_page: perPage,
+				count: result.length,
+				total_count: account.zones.length,
 				total_pages: Math.max(1, Math.ceil(account.zones.length / perPage)),
 			},
 		});

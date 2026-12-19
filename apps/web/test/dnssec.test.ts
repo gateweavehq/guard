@@ -98,6 +98,37 @@ describe("DNSSEC of an account's zones", () => {
 		expect(rows[0]?.resolved_at).not.toBeNull();
 	});
 
+	it("holds an undated pending-disabled zone, closes it once fixed, and reopens the same row", async () => {
+		const account = nextAccount();
+		const token = cloudflareToken(83);
+		world.upstream.addAccount(account, token);
+		const zone = world.upstream.addZone(account, "left.example", {
+			dnssec: { status: "pending-disabled", modified_on: "2026-01-01T00:00:00Z" },
+		});
+		const { connection } = await world.connectCloudflare(account, token);
+		const rows = async () =>
+			(await world.findingRows(connection.id)).filter((row) => row.kind.startsWith("dnssec"));
+		const [first] = await rows();
+		expect(first).toMatchObject({ kind: "dnssec_ds_left", resolved_at: null });
+
+		// The date left out altogether, not null: still held, still open.
+		zone.dnssec = { status: "pending-disabled" } as { status: string; modified_on: null };
+		await world.scanDue([connection.id]);
+		expect((await rows())[0]?.resolved_at).toBeNull();
+
+		// DNSSEC turned back on, so nothing is left at the registrar: fixed, the row closes.
+		zone.dnssec = { status: "active", modified_on: new Date().toISOString() };
+		await world.scanDue([connection.id]);
+		expect((await rows())[0]?.resolved_at).not.toBeNull();
+
+		// Left again: the same row opens again, never a second one.
+		zone.dnssec = { status: "pending-disabled", modified_on: "2026-01-01T00:00:00Z" };
+		await world.scanDue([connection.id]);
+		const again = await rows();
+		expect(again).toHaveLength(1);
+		expect(again[0]).toMatchObject({ id: first?.id, kind: "dnssec_ds_left", resolved_at: null });
+	});
+
 	it("says it could not read every zone when the token covers only some", async () => {
 		const account = nextAccount();
 		const token = cloudflareToken(82);

@@ -1,6 +1,7 @@
 import type { Dnssec, Zone } from "@gateweave/guard-scan";
 import { describe, expect, it } from "vitest";
 import {
+	DNSSEC_CONCURRENCY,
 	DNSSEC_DS_LEFT_KIND,
 	DNSSEC_ERROR_KIND,
 	DNSSEC_OFF_KIND,
@@ -121,5 +122,63 @@ describe("readConnectionDnssec", () => {
 			})) as typeof globalThis.fetch;
 		const read = await readConnectionDnssec(ACCOUNT, "t", { fetch }, [ZONE], NOW);
 		expect(read).toEqual({ outcome: "ok", findings: [], held: [] });
+	});
+
+	it.each([
+		["a 503 before a 403", [503, 403]],
+		["a 403 before a 503", [403, 503]],
+	])("says forbidden after %s: a refusal says what to fix", async (_, statuses) => {
+		const zones = statuses.map((_, at) => ({ ...ZONE, id: String(at + 1).repeat(32) }));
+		const fetch = (async (input: RequestInfo | URL) => {
+			const at = zones.findIndex((zone) => String(input).includes(zone.id));
+			return new Response(null, { status: statuses[at] });
+		}) as typeof globalThis.fetch;
+		const read = await readConnectionDnssec(ACCOUNT, "t", { fetch }, zones, NOW);
+		expect(read.outcome).toBe("forbidden");
+		expect(read.held).toHaveLength(2);
+	});
+
+	it("reads many zones a few at a time, every one of them", async () => {
+		const zones = Array.from({ length: 200 }, (_, at) => ({
+			...ZONE,
+			id: at.toString(16).padStart(32, "0"),
+			name: `z${at}.example`,
+		}));
+		let inFlight = 0;
+		let most = 0;
+		const fetch = (async () => {
+			inFlight++;
+			most = Math.max(most, inFlight);
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			inFlight--;
+			return Response.json({ success: true, result: { status: "disabled", modified_on: null } });
+		}) as typeof globalThis.fetch;
+		const read = await readConnectionDnssec(ACCOUNT, "t", { fetch }, zones, NOW);
+		expect(read.outcome).toBe("ok");
+		expect(read.findings.map((found) => found.subject)).toEqual(zones.map((zone) => zone.name));
+		expect(most).toBeGreaterThan(1);
+		expect(most).toBeLessThanOrEqual(DNSSEC_CONCURRENCY);
+	});
+
+	it("holds the zones it had no time for, rather than judge them", async () => {
+		const zones = Array.from({ length: 10 }, (_, at) => ({
+			...ZONE,
+			id: at.toString(16).padStart(32, "0"),
+		}));
+		let asked = 0;
+		const fetch = (async () => {
+			asked++;
+			// Each answer takes longer than the whole budget, so only the first few are started.
+			await new Promise((resolve) => setTimeout(resolve, 30));
+			return Response.json({ success: true, result: { status: "disabled", modified_on: null } });
+		}) as typeof globalThis.fetch;
+		const read = await readConnectionDnssec(ACCOUNT, "t", { fetch }, zones, NOW, {
+			concurrency: 2,
+			budgetMs: 10,
+		});
+		expect(asked).toBe(2);
+		expect(read.findings).toHaveLength(2);
+		expect(read.held).toEqual(zones.slice(2).map((zone) => dnssecFingerprint(ACCOUNT, zone.id)));
+		expect(read.outcome).toBe("partial");
 	});
 });

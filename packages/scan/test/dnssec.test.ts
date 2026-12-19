@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readDnssec } from "../src/dnssec";
+import { dnssecRecord, readDnssec } from "../src/dnssec";
 import { fakeFetch, json } from "./fake-fetch";
 
 const TOKEN = "test-token-that-must-not-leak";
@@ -23,6 +23,21 @@ describe("readDnssec", () => {
 		expect(dnssec).toEqual({ status: "pending", modifiedOn: "2026-12-01T00:00:00Z" });
 		expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
 		expect(new URL(requests[0]?.url ?? "").pathname).toBe(`/client/v4/zones/${ZONE}/dnssec`);
+	});
+
+	it("drops every field but the state and its date at the boundary itself", () => {
+		// Held to the parsed object, not to what readDnssec makes of it: a schema that let the key,
+		// the digest or the DS record through would fail here even if nothing used them yet.
+		const parsed = dnssecRecord.parse({
+			status: "active",
+			modified_on: "2026-12-01T00:00:00Z",
+			digest: "48E939042E82C22542CB377B580DFDC52A361CEFDC72E7F9107E2B6BD9306A45",
+			public_key: "mdsswUyr3DPW132mOi8V9xESWE8jTo0d",
+			ds: "example.com. 3600 IN DS 2371 13 2 48E9",
+			key_tag: 2371,
+			flags: 257,
+		});
+		expect(Object.keys(parsed).sort()).toEqual(["modified_on", "status"]);
 	});
 
 	it("reads disabled with no date as disabled: a zone that never had DNSSEC", async () => {

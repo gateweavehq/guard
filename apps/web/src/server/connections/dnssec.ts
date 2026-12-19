@@ -105,6 +105,24 @@ export interface DnssecRead {
 	held: string[];
 }
 
+/** How many zones are read at once: one request each, so an account of many zones fits a scan. */
+export const DNSSEC_CONCURRENCY = 6;
+/**
+ * How long DNSSEC may take of a scan. Zones not started by then are held, not judged, so a slow
+ * Cloudflare never keeps the scan past its lease, and the next scan reads them.
+ */
+export const DNSSEC_BUDGET_MS = 20_000;
+
+/**
+ * Which failure to show when several zones failed differently: a refusal says what to fix, so it
+ * wins over a failure that passes with time, whichever came first.
+ */
+const PRECEDENCE: readonly UpstreamFailure[] = ["unauthorized", "forbidden"];
+const weightOf = (failure: UpstreamFailure) => {
+	const at = PRECEDENCE.indexOf(failure);
+	return at === -1 ? PRECEDENCE.length : at;
+};
+
 /** Reads the DNSSEC state of each zone Traffic listed. Never fails the scan. */
 export async function readConnectionDnssec(
 	accountId: string,
@@ -112,26 +130,41 @@ export async function readConnectionDnssec(
 	options: FetchOptions,
 	zones: readonly Zone[] | null,
 	now: number,
+	limits: { concurrency: number; budgetMs: number } = {
+		concurrency: DNSSEC_CONCURRENCY,
+		budgetMs: DNSSEC_BUDGET_MS,
+	},
 ): Promise<DnssecRead> {
 	if (zones === null) return { outcome: null, findings: [], held: [dnssecPrefix(accountId)] };
-	const findings: PresentFinding[] = [];
-	const held: string[] = [];
-	let failure: UpstreamFailure | null = null;
-	let read = 0;
-	for (const zone of zones) {
-		let dnssec: Dnssec;
+	const deadline = Date.now() + limits.budgetMs;
+	type ZoneRead = { zone: Zone; dnssec: Dnssec } | { zone: Zone; failure: UpstreamFailure };
+	const read = await mapLimited(zones, limits.concurrency, async (zone): Promise<ZoneRead> => {
+		if (Date.now() >= deadline) return { zone, failure: "unavailable" };
 		try {
-			dnssec = await readDnssec({ token }, zone.id, options);
+			return { zone, dnssec: await readDnssec({ token }, zone.id, options) };
 		} catch (error) {
 			if (options.signal?.aborted) throw error;
 			if (!(error instanceof UpstreamError)) {
 				console.error(`scan: dnssec ${error instanceof Error ? error.name : "failure"}`);
 			}
+			return { zone, failure: error instanceof UpstreamError ? error.failure : "invalid_response" };
+		}
+	});
+	const findings: PresentFinding[] = [];
+	const held: string[] = [];
+	let failure: UpstreamFailure | null = null;
+	let readCount = 0;
+	for (const result of read) {
+		const { zone } = result;
+		if (!("dnssec" in result)) {
 			held.push(dnssecFingerprint(accountId, zone.id));
-			failure ??= error instanceof UpstreamError ? error.failure : "invalid_response";
+			if (failure === null || weightOf(result.failure) < weightOf(failure)) {
+				failure = result.failure;
+			}
 			continue;
 		}
-		read++;
+		const { dnssec } = result;
+		readCount++;
 		// A pending state with no date cannot be aged: it may be the same zone a finding was opened
 		// for days ago. It is held, so that finding is not closed; a new one still opens nothing.
 		if (
@@ -144,6 +177,24 @@ export async function readConnectionDnssec(
 		const found = dnssecFinding(accountId, zone, dnssec, now);
 		if (found) findings.push(found);
 	}
-	const outcome = failure === null ? "ok" : read > 0 ? "partial" : failure;
+	const outcome = failure === null ? "ok" : readCount > 0 ? "partial" : failure;
 	return { outcome, findings, held };
+}
+
+/** `work` on each item, at most `limit` at once, the answers in the items' order. */
+async function mapLimited<T, R>(
+	items: readonly T[],
+	limit: number,
+	work: (item: T) => Promise<R>,
+): Promise<R[]> {
+	const answers: R[] = new Array(items.length);
+	let next = 0;
+	const worker = async () => {
+		while (next < items.length) {
+			const at = next++;
+			answers[at] = await work(items[at] as T);
+		}
+	};
+	await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+	return answers;
 }

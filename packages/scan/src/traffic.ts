@@ -90,23 +90,31 @@ const zonesResponse = z.object({
 		z.object({
 			id: z.string().min(1),
 			name: z.string().min(1),
-			status: z.string().catch("unknown"),
+			// Any word Cloudflare uses, but a status that is not one fails the list: taken for
+			// "unknown", the zone would drop out of what is scanned and its findings would close.
+			status: z.string().min(1),
 			plan: z
 				.object({ name: z.string().nullish().catch(null) })
 				.nullish()
 				.catch(null),
 		}),
 	),
-	result_info: z
-		.object({ total_pages: z.number().int().optional().catch(undefined) })
-		.nullish()
-		.catch(null),
+	// What the list says of its own size. Without it, a short page cannot be told from the last one,
+	// and a zone never read would have its findings closed. `page` and `count` are checked when given.
+	result_info: z.object({
+		per_page: z.number().int().positive(),
+		total_count: z.number().int().nonnegative(),
+		page: z.number().int().positive().optional(),
+		count: z.number().int().nonnegative().optional(),
+	}),
 });
 
 /** Every zone of the account the token can see, any status: Guard scans the `active` ones. */
 export async function listZones(account: Credentials, options: FetchOptions = {}): Promise<Zone[]> {
 	if (!isAccountId(account.accountId)) throw notAccount();
 	const zones: Zone[] = [];
+	const seen = new Set<string>();
+	let total: number | undefined;
 	for (let page = 1; ; page++) {
 		if (page > MAX_ZONE_PAGES) {
 			throw new UpstreamError(
@@ -126,7 +134,21 @@ export async function listZones(account: Credentials, options: FetchOptions = {}
 			options,
 		);
 		const body = await readJson("cloudflare", response, zonesResponse);
+		const info = body.result_info;
+		// The count is read once: a list that changes while it is read is read again next scan.
+		total ??= info.total_count;
+		if (
+			info.total_count !== total ||
+			body.result.length > info.per_page ||
+			(info.page !== undefined && info.page !== page) ||
+			(info.count !== undefined && info.count !== body.result.length)
+		) {
+			throw unexpected();
+		}
 		for (const zone of body.result) {
+			// A zone met twice means a page came twice: counting it would hide a zone never read.
+			if (seen.has(zone.id)) throw unexpected();
+			seen.add(zone.id);
 			zones.push({
 				id: zone.id,
 				name: zone.name,
@@ -134,10 +156,9 @@ export async function listZones(account: Credentials, options: FetchOptions = {}
 				plan: zone.plan?.name ?? null,
 			});
 		}
-		const pages = body.result_info?.total_pages;
-		if (body.result.length < ZONES_PER_PAGE || (pages !== undefined && page >= pages)) {
-			return zones;
-		}
+		// A page shorter than asked for is not the end: only the count is.
+		if (zones.length === total) return zones;
+		if (zones.length > total || body.result.length === 0) throw unexpected();
 	}
 }
 
