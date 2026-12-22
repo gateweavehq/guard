@@ -131,6 +131,17 @@ test("uses the installed release even when its tag is outside the target history
 	assert.equal(run(copy, "log", "-1", "--format=%P"), before);
 });
 
+test("can start directly at an annotated installed tag without grafting it onto itself", () => {
+	run(upstream, "tag", "-f", "-a", "v0.9.0", "v0.9.0^{commit}", "-m", "annotated");
+	run(copy, "fetch", "--no-tags", "upstream", "refs/tags/v0.9.0");
+	run(copy, "switch", "-c", "installed", "FETCH_HEAD^{commit}");
+	const before = run(copy, "rev-parse", "HEAD");
+	const result = update();
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(run(copy, "log", "-1", "--format=%P"), before);
+	assert.equal(read("src/app.txt"), "two\n");
+});
+
 test("leaves a genuine conflict on diverged releases for the operator", () => {
 	divergentReleases();
 	writeFileSync(join(copy, "src/app.txt"), "custom\n");

@@ -179,9 +179,10 @@ const incoming = git("commit-tree", tree, "-p", base, "-m", `Update ${current} t
 const head = git("rev-parse", "HEAD");
 // What a run that stopped halfway left, by its full name so that it can be nothing else.
 attempt("update-ref", "-d", `${REPLACEMENTS}${head}`);
-git("replace", "--graft", head, base);
+// A checkout of the tag already has the right ancestry. Never graft it onto itself.
+if (head !== base) git("replace", "--graft", head, base);
 const merge = attempt("merge", "--squash", incoming);
-git("replace", "--delete", head);
+if (head !== base) git("replace", "--delete", head);
 if (!merge.ok && !git("diff", "--name-only", "--diff-filter=U")) {
 	stop(`git merge failed: ${merge.err || merge.out}`);
 }
