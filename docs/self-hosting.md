@@ -422,17 +422,23 @@ If the update stops, run `git status`. Resolve each conflict, keeping your own W
 and D1 bindings, names and IDs. Compare with `git show HEAD:wrangler.jsonc`. Stage only
 the files you resolved, for example `git add -- CHANGELOG.md` if that was the only conflict.
 Review `git diff --cached` for unexpected changes, including new resources. Before committing,
-run this offline check with the target release from the message:
+run this offline check in Git Bash or PowerShell 7 with the target release from the message.
+The first command checks the local copy of the upstream script before executing it:
 
 ```sh
-git show upstream/main:scripts/update-copy.mjs | node --input-type=module - --check-staged v1.2.3
+git grep -q -F -e --check-staged upstream/main -- scripts/update-copy.mjs && git show upstream/main:scripts/update-copy.mjs | node --input-type=module - --check-staged v1.2.3
 ```
 
-Wait for confirmation that the staged release keeps your Worker and databases. If it fails,
+Wait for confirmation that the staged release keeps your Worker and databases.
+No output means the check did not run. If the checker is missing or outdated, run
+`git fetch upstream main` when online and repeat the check. If it reports a problem,
 correct and stage the files and check again. The check compares the existing top-level
-Worker and D1 settings and the release number, and runs `git diff --cached --check` for
+Worker and D1 settings and the release number, rejects duplicate D1 bindings, and runs `git diff --cached --check` for
 conflict markers and whitespace errors. Review any other bindings yourself. Once satisfied, run
 `git commit -m "chore: update Guard to v1.2.3"` with the actual version.
+
+To abandon an uncommitted update instead, save a separate copy of any work you need
+first. `git reset --hard` discards all tracked edits, including your conflict resolution.
 
 For both automatic and manual updates, review `git show --stat HEAD` and
 `git diff HEAD~1 HEAD -- wrangler.jsonc` before running `git push`. The push triggers

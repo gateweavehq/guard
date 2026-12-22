@@ -81,12 +81,20 @@ function readConfig(text) {
 	);
 }
 
+class DuplicateBinding extends Error {}
+
 /**
  * What a deploy reaches, each with the binding the code reaches it by: a change here would look
  * like lost data. Only the top level, because a release's own environments are nothing to a copy.
  */
 function resources(wrangler) {
 	const config = readConfig(wrangler);
+	const bindings = new Set();
+	for (const { binding } of config.d1_databases ?? []) {
+		if (bindings.has(binding))
+			throw new DuplicateBinding("Duplicate D1 binding in wrangler.jsonc.");
+		bindings.add(binding);
+	}
 	return [
 		`worker ${config.name}`,
 		...(config.d1_databases ?? []).map(
@@ -143,7 +151,8 @@ if (process.argv.slice(2).includes("--check-staged")) {
 	let preserved;
 	try {
 		preserved = keepsResources(git("show", "HEAD:wrangler.jsonc"), git("show", ":wrangler.jsonc"));
-	} catch {
+	} catch (error) {
+		if (error instanceof DuplicateBinding) stop(error.message);
 		stop("Cannot read wrangler.jsonc. Review it before committing.");
 	}
 	if (!preserved) stop("Restore the copy's Worker and database settings in wrangler.jsonc.");
@@ -243,9 +252,11 @@ if (conflicts.length > 0) {
 			"Resolve those files. Keep this copy's Worker and database settings in wrangler.jsonc.",
 			"Stage only the files you resolved with git add -- followed by their paths.",
 			"Review git diff --cached, then check the staged update:",
-			`  git show upstream/main:scripts/update-copy.mjs | node --input-type=module - --check-staged ${target}`,
-			"Only if the check passes and the changes are correct, run:",
+			`  git grep -q -F -e --check-staged upstream/main -- scripts/update-copy.mjs && git show upstream/main:scripts/update-copy.mjs | node --input-type=module - --check-staged ${target}`,
+			"Silence is not success. If the checker is missing, fetch upstream main and retry.",
+			`Only after seeing "The staged ${target} keeps the copy's Worker and databases" and reviewing the diff, run:`,
 			`  git commit -m "chore: update Guard to ${target}"`,
+			"To abandon instead, save your work first. git reset --hard discards all tracked edits, including your resolution.",
 		].join("\n"),
 	);
 }
@@ -256,8 +267,9 @@ try {
 		git("show", `${head}:wrangler.jsonc`),
 		git("show", ":wrangler.jsonc"),
 	);
-} catch {
+} catch (error) {
 	git("reset", "--hard", "--quiet");
+	if (error instanceof DuplicateBinding) stop(error.message);
 	stop("wrangler.jsonc could not be read, so nothing was changed.");
 }
 if (!sameResources) {
@@ -272,9 +284,9 @@ console.log(
 	[
 		`Updated from ${current} to ${target}, in one commit. Nothing has been pushed.`,
 		"",
-		"Read CHANGELOG.md for what changed between them, then:",
-		"  git push                 Workers Builds deploys it and applies the migrations",
-		"To undo before pushing:",
-		"  git reset --hard HEAD~1",
+		"Read CHANGELOG.md and review the commit and deployment settings:",
+		"  git show --stat HEAD",
+		"  git diff HEAD~1 HEAD -- wrangler.jsonc",
+		"Only run git push when ready. Workers Builds applies migrations and deploys the update.",
 	].join("\n"),
 );
