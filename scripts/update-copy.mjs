@@ -61,8 +61,8 @@ function compareReleases(a, b) {
 }
 
 /** The release a copy is on, from the newest entry of its changelog. */
-function currentRelease() {
-	const changelog = attempt("show", "HEAD:CHANGELOG.md");
+function currentRelease(ref = "HEAD") {
+	const changelog = attempt("show", `${ref}:CHANGELOG.md`);
 	const match = changelog.ok && /^## \[(\d+\.\d+\.\d+)\]/m.exec(changelog.out);
 	if (!match) stop("CHANGELOG.md names no release, so this does not look like a copy of Guard.");
 	return `v${match[1]}`;
@@ -125,6 +125,34 @@ const root = attempt("rev-parse", "--show-toplevel");
 if (!root.ok) stop("Run this inside your copy of Guard.");
 process.chdir(root.out);
 
+// Check the index against the original copy before committing a manual resolution.
+// This also works from stdin on old copies. Do not fetch, stage or reset anything.
+if (process.argv.slice(2).includes("--check-staged")) {
+	const [, , flag, release] = process.argv;
+	if (flag !== "--check-staged" || process.argv.length !== 4 || !RELEASE.test(release ?? "")) {
+		stop("Use --check-staged with the target release, such as v1.2.3.");
+	}
+	if (git("diff", "--name-only", "--diff-filter=U")) stop("There are unresolved files.");
+	if (git("diff", "--name-only")) stop("Review unstaged changes first.");
+	if (!attempt("diff", "--cached", "--check").ok) {
+		stop("Run git diff --cached --check and fix conflict markers or whitespace errors.");
+	}
+	if (currentRelease("") !== release || compareReleases(currentRelease(), release) >= 0) {
+		stop("The staged CHANGELOG.md must advance the copy to the requested release.");
+	}
+	let preserved;
+	try {
+		preserved = keepsResources(git("show", "HEAD:wrangler.jsonc"), git("show", ":wrangler.jsonc"));
+	} catch {
+		stop("Cannot read wrangler.jsonc. Review it before committing.");
+	}
+	if (!preserved) stop("Restore the copy's Worker and database settings in wrangler.jsonc.");
+	console.log(
+		`The staged ${release} keeps the copy's Worker and databases. Review the diff before committing.`,
+	);
+	process.exit(0);
+}
+
 const toIndex = process.argv.indexOf("--to");
 const requested = toIndex === -1 ? null : process.argv[toIndex + 1];
 if (toIndex !== -1 && !RELEASE.test(requested ?? "")) stop("--to takes a release, such as v1.2.3.");
@@ -136,7 +164,7 @@ if (origin.ok && OWN_REPOSITORY.test(origin.out)) {
 if (git("status", "--porcelain", "--untracked-files=no")) {
 	if (existsSync(git("rev-parse", "--git-path", "SQUASH_MSG"))) {
 		stop(
-			"An interrupted update left a squash staged. Run git reset --hard, then run this script again.",
+			"An update is in progress. Review git status. Finish resolving files and run --check-staged with the target release.",
 		);
 	}
 	stop("You have uncommitted changes. Commit them or put them aside first.");
@@ -212,10 +240,12 @@ if (conflicts.length > 0) {
 			`Updating from ${current} to ${target} left conflicts with what this copy changed:`,
 			...conflicts.map((file) => `  ${file}`),
 			"",
-			"Fix those files, keeping your Worker's and database's names in wrangler.jsonc, then:",
-			"  git add -A",
+			"Resolve those files. Keep this copy's Worker and database settings in wrangler.jsonc.",
+			"Stage only the files you resolved with git add -- followed by their paths.",
+			"Review git diff --cached, then check the staged update:",
+			`  git show upstream/main:scripts/update-copy.mjs | node --input-type=module - --check-staged ${target}`,
+			"Only if the check passes and the changes are correct, run:",
 			`  git commit -m "chore: update Guard to ${target}"`,
-			"To start over instead: git reset --hard",
 		].join("\n"),
 	);
 }

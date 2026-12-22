@@ -221,7 +221,7 @@ test("reports Git's reason when a squash merge is refused", () => {
 	assert.equal(run(copy, "for-each-ref", "refs/guard-upstream/replace/"), "");
 });
 
-test("advises resetting a squash left staged by an interrupted update", () => {
+test("advises reviewing a squash left staged by an interrupted update", () => {
 	const hooks = join(copy, ".git/hooks");
 	mkdirSync(hooks, { recursive: true });
 	writeFileSync(join(hooks, "pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
@@ -230,7 +230,8 @@ test("advises resetting a squash left staged by an interrupted update", () => {
 	assert.match(first.stderr, /git commit failed/);
 	const result = update();
 	assert.equal(result.status, 1);
-	assert.match(result.stderr, /git reset --hard.*run this script again/);
+	assert.match(result.stderr, /git status.*--check-staged/);
+	assert.doesNotMatch(result.stderr, /reset --hard/);
 	assert.doesNotMatch(result.stderr, /Commit them or put them aside/);
 });
 
@@ -272,6 +273,55 @@ test("leaves real conflicts to be resolved, naming them, with nothing grafted", 
 	assert.equal(run(copy, "replace", "--list"), "");
 	assert.equal(run(copy, "for-each-ref", "refs/guard-upstream/replace/"), "");
 	assert.match(read("src/app.txt"), /<<<<<<</);
+});
+
+test("checks staged recovery offline without committing or staging unrelated files", () => {
+	writeFileSync(join(copy, "src/app.txt"), "custom\n");
+	run(copy, "commit", "-am", "local edit");
+	const before = run(copy, "rev-parse", "HEAD");
+	const result = update();
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /--check-staged v0.10.0/);
+	assert.doesNotMatch(result.stderr, /git add -A/);
+	run(copy, "remote", "remove", "upstream");
+	const check = () => update("--check-staged", "v0.10.0");
+	assert.match(check().stderr, /unresolved/);
+	run(copy, "add", "--", "src/app.txt");
+	assert.match(check().stderr, /conflict markers/);
+	writeFileSync(join(copy, "src/app.txt"), "resolved\n");
+	assert.match(check().stderr, /unstaged/);
+	run(copy, "add", "--", "src/app.txt");
+	writeFileSync(join(copy, "unrelated.txt"), "leave this alone");
+	assert.equal(update("--check-staged", "v0.11.0").status, 1);
+	const tree = run(copy, "write-tree");
+	const checked = check();
+	assert.equal(checked.status, 0, checked.stderr);
+	assert.match(checked.stdout, /staged/i);
+	assert.equal(run(copy, "write-tree"), tree);
+	assert.equal(run(copy, "rev-parse", "HEAD"), before);
+	assert.equal(run(copy, "remote"), "");
+	assert.match(run(copy, "status", "--porcelain"), /\?\? unrelated.txt/);
+	run(copy, "commit", "-m", "resolved");
+	assert.equal(check().status, 1);
+});
+
+test("rejects staged recovery that would switch Worker or database, preserving edits", () => {
+	writeFileSync(join(copy, "CHANGELOG.md"), RELEASES["v0.10.0"]["CHANGELOG.md"]);
+	run(copy, "add", "--", "CHANGELOG.md");
+	for (const text of [
+		wrangler("other-worker", { database: ', "database_id": "my-database"' }),
+		wrangler("my-guard", { database: ', "database_id": "different"' }),
+		"{ invalid",
+	]) {
+		writeFileSync(join(copy, "wrangler.jsonc"), text);
+		run(copy, "add", "--", "wrangler.jsonc");
+		const tree = run(copy, "write-tree");
+		const result = update("--check-staged", "v0.10.0");
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /wrangler.jsonc/);
+		assert.equal(run(copy, "write-tree"), tree);
+		assert.equal(read("wrangler.jsonc"), text);
+	}
 });
 
 test("stops rather than point the copy at another Worker", () => {

@@ -409,20 +409,36 @@ refuses. To bring it to the latest release, run these commands from the copy:
 git remote add upstream https://github.com/gateweavehq/guard.git   # once
 git fetch upstream
 git show upstream/main:scripts/update-copy.mjs | node --input-type=module
-git push
 ```
 
 The script makes one local commit and pushes nothing. It keeps the copy's own changes, including
 its Worker and database names in `wrangler.jsonc` and its name in `package.json`. Workflows and
 Dependabot stay out if the copy left them out. A copy made between releases may conflict even in
 files you never edited: the button copied files from after the release named in `CHANGELOG.md`.
-When the script names conflicts, review those files, keep the changes you need, then run `git add -A`
-and `git commit -m "chore: update Guard to v1.2.3"` with the release you chose. To start over from
-a conflict or interrupted squash, run `git reset --hard` and then run the script again.
+To choose a specific newer release, end the third command with
+`node --input-type=module - --to v1.2.3`.
 
-The push triggers Workers Builds, which applies migrations before deploying. To undo a completed
-update before pushing, run `git reset --hard HEAD~1`. To choose an older release, end the third
-command with `node --input-type=module - --to v1.2.3`.
+If the update stops, run `git status`. Resolve each conflict, keeping your own Worker name
+and D1 bindings, names and IDs. Compare with `git show HEAD:wrangler.jsonc`. Stage only
+the files you resolved, for example `git add -- CHANGELOG.md` if that was the only conflict.
+Review `git diff --cached` for unexpected changes, including new resources. Before committing,
+run this offline check with the target release from the message:
+
+```sh
+git show upstream/main:scripts/update-copy.mjs | node --input-type=module - --check-staged v1.2.3
+```
+
+Wait for confirmation that the staged release keeps your Worker and databases. If it fails,
+correct and stage the files and check again. The check compares the existing top-level
+Worker and D1 settings and the release number, and runs `git diff --cached --check` for
+conflict markers and whitespace errors. Review any other bindings yourself. Once satisfied, run
+`git commit -m "chore: update Guard to v1.2.3"` with the actual version.
+
+For both automatic and manual updates, review `git show --stat HEAD` and
+`git diff HEAD~1 HEAD -- wrangler.jsonc` before running `git push`. The push triggers
+Workers Builds, which applies migrations before deploying. If you already committed an
+incorrect resolution, fix it before pushing. Rerunning the updater can just report that the
+release is already installed.
 
 If GitHub refuses the push with `push declined due to email privacy restrictions`, the update
 commit carries an address your GitHub settings keep private. Use the `noreply` address shown in
