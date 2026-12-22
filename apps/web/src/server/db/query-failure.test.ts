@@ -692,9 +692,15 @@ describe("what refused a connection", () => {
 			schema.connection,
 			eq(schema.connection.organizationId, "connected-space"),
 		);
-		for (let n = have; n < MAX_CONNECTIONS; n++) {
-			await db.insert(schema.connection).values(row(`filler-${n}`, `filler-${n}`));
-		}
+		// Keep each insert below D1's parameter limit, but seed the fixture in one trip.
+		const [first, ...rest] = Array.from({ length: MAX_CONNECTIONS - have }, (_, index) => {
+			const id = `filler-${have + index}`;
+			return db.insert(schema.connection).values(row(id, id));
+		});
+		if (first) await db.batch([first, ...rest]);
+		expect(
+			await db.$count(schema.connection, eq(schema.connection.organizationId, "connected-space")),
+		).toBe(MAX_CONNECTIONS);
 
 		const error = await thrownBy(() =>
 			db.insert(schema.connection).values(row("one-too-many", "one-too-many")),
