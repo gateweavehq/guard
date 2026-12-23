@@ -91,6 +91,11 @@ export function withSecurityHeaders(
 		!headers.has("Content-Security-Policy")
 	) {
 		headers.set("Content-Security-Policy", contentSecurityPolicy(nonce, { url, oidcIssuer }));
+		// The pages use none of these features, so a script that got in cannot ask for them.
+		headers.set(
+			"Permissions-Policy",
+			"camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+		);
 		// For browsers that predate `frame-ancestors`.
 		headers.set("X-Frame-Options", "DENY");
 		// The page carries this response's nonce, and what it shows depends on who is signed in.
