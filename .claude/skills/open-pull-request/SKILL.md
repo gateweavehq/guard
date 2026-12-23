@@ -18,11 +18,12 @@ git switch -c feat/short-description   # or fix/, docs/, chore/, refactor/, test
 ## 2. Verify
 
 ```sh
-pnpm verify   # check, typecheck, test, build: exactly what CI runs
+pnpm verify   # check, typecheck, test, build; CI also runs audit:dependencies and e2e
 ```
 
 Fix what fails. Don't skip or weaken tests. `pnpm format` fixes most lint and format findings.
-There are no browser tests yet. For a page you changed, look at it in a browser (`run-locally`).
+For a page you changed, run the browser tests (`pnpm --filter @gateweave/guard-web test:e2e`) and
+look at it in a browser (`run-locally`).
 
 ## 3. Commit
 
