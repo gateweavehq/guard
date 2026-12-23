@@ -104,6 +104,54 @@ test("a plain pull fails on a copy, which is why this script exists", () => {
 	assert.match(pull.stderr, /unrelated histories/);
 });
 
+// The tagged release can be a sibling of the next release after a squash merge.
+function divergentReleases() {
+	writeTree(upstream, {
+		...RELEASES["v0.9.0"],
+		"CHANGELOG.md": "# Changelog\n\n## [0.8.1] - 2025-12-01\n",
+	});
+	const tree = run(upstream, "write-tree");
+	const base = run(upstream, "commit-tree", tree, "-m", "shared ancestor");
+	for (const tag of ["v0.9.0", "v0.10.0"]) {
+		const releaseTree = run(upstream, "rev-parse", `${tag}^{tree}`);
+		const id = run(upstream, "commit-tree", releaseTree, "-p", base, "-m", tag);
+		run(upstream, "update-ref", `refs/tags/${tag}`, id);
+	}
+}
+
+test("uses the installed release even when its tag is outside the target history", () => {
+	divergentReleases();
+	const before = run(copy, "rev-parse", "HEAD");
+	const result = update();
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(read("CHANGELOG.md"), RELEASES["v0.10.0"]["CHANGELOG.md"]);
+	assert.equal(run(copy, "log", "-1", "--format=%P"), before);
+	assert.match(read("wrangler.jsonc"), /my-database/);
+	assert.equal(update().status, 0);
+	assert.equal(run(copy, "log", "-1", "--format=%P"), before);
+});
+
+test("can start directly at an annotated installed tag without grafting it onto itself", () => {
+	run(upstream, "tag", "-f", "-a", "v0.9.0", "v0.9.0^{commit}", "-m", "annotated");
+	run(copy, "fetch", "--no-tags", "upstream", "refs/tags/v0.9.0");
+	run(copy, "switch", "-c", "installed", "FETCH_HEAD^{commit}");
+	const before = run(copy, "rev-parse", "HEAD");
+	const result = update();
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(run(copy, "log", "-1", "--format=%P"), before);
+	assert.equal(read("src/app.txt"), "two\n");
+});
+
+test("leaves a genuine conflict on diverged releases for the operator", () => {
+	divergentReleases();
+	writeFileSync(join(copy, "src/app.txt"), "custom\n");
+	run(copy, "commit", "-am", "local edit");
+	const result = update();
+	assert.equal(result.status, 1);
+	assert.equal(run(copy, "diff", "--name-only", "--diff-filter=U"), "src/app.txt");
+	assert.equal(run(copy, "show", ":2:src/app.txt"), "custom");
+});
+
 test("brings in the latest release as one commit, keeping what the copy changed", () => {
 	const before = run(copy, "rev-parse", "HEAD");
 	const result = update();
