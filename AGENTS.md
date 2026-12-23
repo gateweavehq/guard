@@ -63,7 +63,7 @@ root unless noted.
 | `pnpm typecheck`  | Type-check every package (regenerates Wrangler and route types first)        |
 | `pnpm test`       | Run every test suite                                                         |
 | `pnpm build`      | Production build                                                             |
-| `pnpm verify`     | Everything CI runs: check, typecheck, test, build                            |
+| `pnpm verify`     | Check, typecheck, test, build. CI also runs `audit:dependencies` and e2e     |
 | `pnpm run deploy` | Build, apply D1 migrations, deploy                                           |
 | `pnpm wrangler`   | The pinned Wrangler, run from the repository root                            |
 
@@ -178,8 +178,9 @@ the cost.
   OSV are stand-ins with answers shaped as the real ones, and tests change their state between
   scans (`test/upstreams.ts`, `test/connections-world.ts`); the hourly scan is run with
   `runScheduled(isolate, "0 * * * *")`.
-- There are no browser tests yet. A later step adds Guard's own (Playwright, against the
-  production build). Until then, check a page you changed in a browser (`run-locally`).
+- `apps/web/e2e` holds the browser tests (Playwright, against the production build, on port 4762;
+  `GUARD_E2E_PORT` moves it). Run them with `pnpm --filter @gateweave/guard-web test:e2e`. They are
+  not part of `pnpm verify`. Also check a page you changed in a browser (`run-locally`).
 - Every bug fix gets a test that fails without the fix. Never weaken or skip a test to make a
   change pass.
 
