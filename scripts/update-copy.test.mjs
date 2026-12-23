@@ -104,11 +104,61 @@ test("a plain pull fails on a copy, which is why this script exists", () => {
 	assert.match(pull.stderr, /unrelated histories/);
 });
 
+// The tagged release can be a sibling of the next release after a squash merge.
+function divergentReleases() {
+	writeTree(upstream, {
+		...RELEASES["v0.9.0"],
+		"CHANGELOG.md": "# Changelog\n\n## [0.8.1] - 2025-12-01\n",
+	});
+	const tree = run(upstream, "write-tree");
+	const base = run(upstream, "commit-tree", tree, "-m", "shared ancestor");
+	for (const tag of ["v0.9.0", "v0.10.0"]) {
+		const releaseTree = run(upstream, "rev-parse", `${tag}^{tree}`);
+		const id = run(upstream, "commit-tree", releaseTree, "-p", base, "-m", tag);
+		run(upstream, "update-ref", `refs/tags/${tag}`, id);
+	}
+}
+
+test("uses the installed release even when its tag is outside the target history", () => {
+	divergentReleases();
+	const before = run(copy, "rev-parse", "HEAD");
+	const result = update();
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(read("CHANGELOG.md"), RELEASES["v0.10.0"]["CHANGELOG.md"]);
+	assert.equal(run(copy, "log", "-1", "--format=%P"), before);
+	assert.match(read("wrangler.jsonc"), /my-database/);
+	assert.equal(update().status, 0);
+	assert.equal(run(copy, "log", "-1", "--format=%P"), before);
+});
+
+test("can start directly at an annotated installed tag without grafting it onto itself", () => {
+	run(upstream, "tag", "-f", "-a", "v0.9.0", "v0.9.0^{commit}", "-m", "annotated");
+	run(copy, "fetch", "--no-tags", "upstream", "refs/tags/v0.9.0");
+	run(copy, "switch", "-c", "installed", "FETCH_HEAD^{commit}");
+	const before = run(copy, "rev-parse", "HEAD");
+	const result = update();
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(run(copy, "log", "-1", "--format=%P"), before);
+	assert.equal(read("src/app.txt"), "two\n");
+});
+
+test("leaves a genuine conflict on diverged releases for the operator", () => {
+	divergentReleases();
+	writeFileSync(join(copy, "src/app.txt"), "custom\n");
+	run(copy, "commit", "-am", "local edit");
+	const result = update();
+	assert.equal(result.status, 1);
+	assert.equal(run(copy, "diff", "--name-only", "--diff-filter=U"), "src/app.txt");
+	assert.equal(run(copy, "show", ":2:src/app.txt"), "custom");
+});
+
 test("brings in the latest release as one commit, keeping what the copy changed", () => {
 	const before = run(copy, "rev-parse", "HEAD");
 	const result = update();
 	assert.equal(result.status, 0, result.stderr);
 	assert.match(result.stdout, /from v0\.9\.0 to v0\.10\.0/);
+	assert.match(result.stdout, /git show --stat HEAD[\s\S]+wrangler\.jsonc[\s\S]+git push/);
+	assert.doesNotMatch(result.stdout, /reset --hard/);
 
 	// The release's changes, additions and removals.
 	assert.equal(read("src/app.txt"), "two\n");
@@ -221,7 +271,7 @@ test("reports Git's reason when a squash merge is refused", () => {
 	assert.equal(run(copy, "for-each-ref", "refs/guard-upstream/replace/"), "");
 });
 
-test("advises resetting a squash left staged by an interrupted update", () => {
+test("advises reviewing a squash left staged by an interrupted update", () => {
 	const hooks = join(copy, ".git/hooks");
 	mkdirSync(hooks, { recursive: true });
 	writeFileSync(join(hooks, "pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
@@ -230,7 +280,8 @@ test("advises resetting a squash left staged by an interrupted update", () => {
 	assert.match(first.stderr, /git commit failed/);
 	const result = update();
 	assert.equal(result.status, 1);
-	assert.match(result.stderr, /git reset --hard.*run this script again/);
+	assert.match(result.stderr, /git status.*--check-staged/);
+	assert.doesNotMatch(result.stderr, /reset --hard/);
 	assert.doesNotMatch(result.stderr, /Commit them or put them aside/);
 });
 
@@ -272,6 +323,116 @@ test("leaves real conflicts to be resolved, naming them, with nothing grafted", 
 	assert.equal(run(copy, "replace", "--list"), "");
 	assert.equal(run(copy, "for-each-ref", "refs/guard-upstream/replace/"), "");
 	assert.match(read("src/app.txt"), /<<<<<<</);
+});
+
+test("checks staged recovery offline without committing or staging unrelated files", () => {
+	writeFileSync(join(copy, "src/app.txt"), "custom\n");
+	run(copy, "commit", "-am", "local edit");
+	const before = run(copy, "rev-parse", "HEAD");
+	const result = update();
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /--check-staged v0.10.0/);
+	assert.doesNotMatch(result.stderr, /git add -A/);
+	run(copy, "remote", "remove", "upstream");
+	const check = () => update("--check-staged", "v0.10.0");
+	assert.match(check().stderr, /unresolved/);
+	run(copy, "add", "--", "src/app.txt");
+	assert.match(check().stderr, /conflict markers/);
+	writeFileSync(join(copy, "src/app.txt"), "resolved\n");
+	assert.match(check().stderr, /unstaged/);
+	run(copy, "add", "--", "src/app.txt");
+	writeFileSync(join(copy, "unrelated.txt"), "leave this alone");
+	assert.equal(update("--check-staged", "v0.11.0").status, 1);
+	const tree = run(copy, "write-tree");
+	const checked = check();
+	assert.equal(checked.status, 0, checked.stderr);
+	assert.match(checked.stdout, /staged/i);
+	assert.equal(run(copy, "write-tree"), tree);
+	assert.equal(run(copy, "rev-parse", "HEAD"), before);
+	assert.equal(run(copy, "remote"), "");
+	assert.match(run(copy, "status", "--porcelain"), /\?\? unrelated.txt/);
+	run(copy, "commit", "-m", "resolved");
+	assert.equal(check().status, 1);
+});
+
+test("rejects staged recovery that would switch Worker or database, preserving edits", () => {
+	writeFileSync(join(copy, "CHANGELOG.md"), RELEASES["v0.10.0"]["CHANGELOG.md"]);
+	run(copy, "add", "--", "CHANGELOG.md");
+	for (const text of [
+		wrangler("other-worker", { database: ', "database_id": "my-database"' }),
+		wrangler("my-guard", { database: ', "database_id": "different"' }),
+		"{ invalid",
+	]) {
+		writeFileSync(join(copy, "wrangler.jsonc"), text);
+		run(copy, "add", "--", "wrangler.jsonc");
+		const tree = run(copy, "write-tree");
+		const result = update("--check-staged", "v0.10.0");
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /wrangler.jsonc/);
+		assert.equal(run(copy, "write-tree"), tree);
+		assert.equal(read("wrangler.jsonc"), text);
+	}
+});
+
+test("the printed recovery command checks for a usable upstream script before piping", () => {
+	writeFileSync(join(copy, "src/app.txt"), "custom\n");
+	run(copy, "commit", "-am", "local edit");
+	const result = update();
+	assert.equal(result.status, 1);
+	const command = result.stderr.split("\n").find((line) => line.includes("git grep"));
+	const [probe, pipe] = command.trim().split(" && ");
+	assert.equal(
+		pipe,
+		"git show upstream/main:scripts/update-copy.mjs | node --input-type=module - --check-staged v0.10.0",
+	);
+	const [program, ...args] = probe.split(" ");
+	const available = () => spawnSync(program, args, { cwd: copy }).status;
+	assert.notEqual(available(), 0);
+	const publish = (text) => {
+		mkdirSync(join(upstream, "scripts"), { recursive: true });
+		writeFileSync(join(upstream, "scripts/update-copy.mjs"), text);
+		run(upstream, "add", "--", "scripts/update-copy.mjs");
+		run(upstream, "commit", "-m", "publish updater");
+		run(copy, "fetch", "--no-tags", "upstream", "main");
+	};
+	publish("// old updater");
+	assert.notEqual(available(), 0);
+	publish(readFileSync(SCRIPT, "utf8"));
+	assert.equal(available(), 0);
+});
+
+test("allows a new D1 binding but rejects two definitions for the same binding", () => {
+	writeFileSync(join(copy, "CHANGELOG.md"), RELEASES["v0.10.0"]["CHANGELOG.md"]);
+	const original = read("wrangler.jsonc");
+	for (const binding of ["ARCHIVE", "DB"]) {
+		const text = original.replace("}]", `}, {"binding":"${binding}","database_id":"other"}]`);
+		writeFileSync(join(copy, "wrangler.jsonc"), text);
+		run(copy, "add", "--", "CHANGELOG.md", "wrangler.jsonc");
+		const tree = run(copy, "write-tree");
+		const result = update("--check-staged", "v0.10.0");
+		assert.equal(result.status, binding === "DB" ? 1 : 0, result.stderr);
+		if (binding === "DB") assert.match(result.stderr, /duplicate D1 binding/i);
+		assert.equal(run(copy, "write-tree"), tree);
+	}
+});
+
+test("refuses a duplicate D1 binding during an automatic update", () => {
+	writeTree(copy, ORIGINAL());
+	run(copy, "commit", "-m", "original settings");
+	const before = run(copy, "rev-parse", "HEAD");
+	release("v0.11.0", {
+		...RELEASES["v0.10.0"],
+		"CHANGELOG.md": "# Changelog\n\n## [0.11.0] - 2026-03-01\n",
+		"wrangler.jsonc": wrangler("gateweave-guard").replace(
+			'"d1_databases": [',
+			'"d1_databases": [{"binding":"DB","database_name":"another"},',
+		),
+	});
+	const result = update();
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /duplicate D1 binding/i);
+	assert.equal(run(copy, "rev-parse", "HEAD"), before);
+	assert.equal(run(copy, "status", "--porcelain"), "");
 });
 
 test("stops rather than point the copy at another Worker", () => {
