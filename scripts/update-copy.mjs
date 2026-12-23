@@ -170,14 +170,19 @@ if (order === 0) {
 }
 if (order > 0) stop(`This copy is on ${current}, which is newer than ${target}.`);
 
-// Git finds the merge base by itself once the copy's commit seems to descend from its release.
-// That stays local and ends with the merge: the commit made below has the copy's real history.
+// The installed tag may be on a release branch that was squash-merged. Give both
+// sides the exact installed release as their parent, not an earlier common ancestor.
+// The temporary target commit is never referenced by a branch or by the copy's history.
+const base = git("rev-parse", `${RELEASES}/${current}^{commit}`);
+const tree = git("rev-parse", `${RELEASES}/${target}^{tree}`);
+const incoming = git("commit-tree", tree, "-p", base, "-m", `Update ${current} to ${target}`);
 const head = git("rev-parse", "HEAD");
 // What a run that stopped halfway left, by its full name so that it can be nothing else.
 attempt("update-ref", "-d", `${REPLACEMENTS}${head}`);
-git("replace", "--graft", head, `${RELEASES}/${current}^{commit}`);
-const merge = attempt("merge", "--squash", `${RELEASES}/${target}`);
-git("replace", "--delete", head);
+// A checkout of the tag already has the right ancestry. Never graft it onto itself.
+if (head !== base) git("replace", "--graft", head, base);
+const merge = attempt("merge", "--squash", incoming);
+if (head !== base) git("replace", "--delete", head);
 if (!merge.ok && !git("diff", "--name-only", "--diff-filter=U")) {
 	stop(`git merge failed: ${merge.err || merge.out}`);
 }
