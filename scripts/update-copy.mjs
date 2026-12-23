@@ -61,8 +61,8 @@ function compareReleases(a, b) {
 }
 
 /** The release a copy is on, from the newest entry of its changelog. */
-function currentRelease() {
-	const changelog = attempt("show", "HEAD:CHANGELOG.md");
+function currentRelease(ref = "HEAD") {
+	const changelog = attempt("show", `${ref}:CHANGELOG.md`);
 	const match = changelog.ok && /^## \[(\d+\.\d+\.\d+)\]/m.exec(changelog.out);
 	if (!match) stop("CHANGELOG.md names no release, so this does not look like a copy of Guard.");
 	return `v${match[1]}`;
@@ -81,12 +81,20 @@ function readConfig(text) {
 	);
 }
 
+class DuplicateBinding extends Error {}
+
 /**
  * What a deploy reaches, each with the binding the code reaches it by: a change here would look
  * like lost data. Only the top level, because a release's own environments are nothing to a copy.
  */
 function resources(wrangler) {
 	const config = readConfig(wrangler);
+	const bindings = new Set();
+	for (const { binding } of config.d1_databases ?? []) {
+		if (bindings.has(binding))
+			throw new DuplicateBinding("Duplicate D1 binding in wrangler.jsonc.");
+		bindings.add(binding);
+	}
 	return [
 		`worker ${config.name}`,
 		...(config.d1_databases ?? []).map(
@@ -125,6 +133,35 @@ const root = attempt("rev-parse", "--show-toplevel");
 if (!root.ok) stop("Run this inside your copy of Guard.");
 process.chdir(root.out);
 
+// Check the index against the original copy before committing a manual resolution.
+// This also works from stdin on old copies. Do not fetch, stage or reset anything.
+if (process.argv.slice(2).includes("--check-staged")) {
+	const [, , flag, release] = process.argv;
+	if (flag !== "--check-staged" || process.argv.length !== 4 || !RELEASE.test(release ?? "")) {
+		stop("Use --check-staged with the target release, such as v1.2.3.");
+	}
+	if (git("diff", "--name-only", "--diff-filter=U")) stop("There are unresolved files.");
+	if (git("diff", "--name-only")) stop("Review unstaged changes first.");
+	if (!attempt("diff", "--cached", "--check").ok) {
+		stop("Run git diff --cached --check and fix conflict markers or whitespace errors.");
+	}
+	if (currentRelease("") !== release || compareReleases(currentRelease(), release) >= 0) {
+		stop("The staged CHANGELOG.md must advance the copy to the requested release.");
+	}
+	let preserved;
+	try {
+		preserved = keepsResources(git("show", "HEAD:wrangler.jsonc"), git("show", ":wrangler.jsonc"));
+	} catch (error) {
+		if (error instanceof DuplicateBinding) stop(error.message);
+		stop("Cannot read wrangler.jsonc. Review it before committing.");
+	}
+	if (!preserved) stop("Restore the copy's Worker and database settings in wrangler.jsonc.");
+	console.log(
+		`The staged ${release} keeps the copy's Worker and databases. Review the diff before committing.`,
+	);
+	process.exit(0);
+}
+
 const toIndex = process.argv.indexOf("--to");
 const requested = toIndex === -1 ? null : process.argv[toIndex + 1];
 if (toIndex !== -1 && !RELEASE.test(requested ?? "")) stop("--to takes a release, such as v1.2.3.");
@@ -136,7 +173,7 @@ if (origin.ok && OWN_REPOSITORY.test(origin.out)) {
 if (git("status", "--porcelain", "--untracked-files=no")) {
 	if (existsSync(git("rev-parse", "--git-path", "SQUASH_MSG"))) {
 		stop(
-			"An interrupted update left a squash staged. Run git reset --hard, then run this script again.",
+			"An update is in progress. Review git status. Finish resolving files and run --check-staged with the target release.",
 		);
 	}
 	stop("You have uncommitted changes. Commit them or put them aside first.");
@@ -217,10 +254,14 @@ if (conflicts.length > 0) {
 			`Updating from ${current} to ${target} left conflicts with what this copy changed:`,
 			...conflicts.map((file) => `  ${file}`),
 			"",
-			"Fix those files, keeping your Worker's and database's names in wrangler.jsonc, then:",
-			"  git add -A",
+			"Resolve those files. Keep this copy's Worker and database settings in wrangler.jsonc.",
+			"Stage only the files you resolved with git add -- followed by their paths.",
+			"Review git diff --cached, then check the staged update:",
+			`  git grep -q -F -e --check-staged upstream/main -- scripts/update-copy.mjs && git show upstream/main:scripts/update-copy.mjs | node --input-type=module - --check-staged ${target}`,
+			"Silence is not success. If the checker is missing, fetch upstream main and retry.",
+			`Only after seeing "The staged ${target} keeps the copy's Worker and databases" and reviewing the diff, run:`,
 			`  git commit -m "chore: update Guard to ${target}"`,
-			"To start over instead: git reset --hard",
+			"To abandon instead, save your work first. git reset --hard discards all tracked edits, including your resolution.",
 		].join("\n"),
 	);
 }
@@ -231,8 +272,9 @@ try {
 		git("show", `${head}:wrangler.jsonc`),
 		git("show", ":wrangler.jsonc"),
 	);
-} catch {
+} catch (error) {
 	git("reset", "--hard", "--quiet");
+	if (error instanceof DuplicateBinding) stop(error.message);
 	stop("wrangler.jsonc could not be read, so nothing was changed.");
 }
 if (!sameResources) {
@@ -247,9 +289,9 @@ console.log(
 	[
 		`Updated from ${current} to ${target}, in one commit. Nothing has been pushed.`,
 		"",
-		"Read CHANGELOG.md for what changed between them, then:",
-		"  git push                 Workers Builds deploys it and applies the migrations",
-		"To undo before pushing:",
-		"  git reset --hard HEAD~1",
+		"Read CHANGELOG.md and review the commit and deployment settings:",
+		"  git show --stat HEAD",
+		"  git diff HEAD~1 HEAD -- wrangler.jsonc",
+		"Only run git push when ready. Workers Builds applies migrations and deploys the update.",
 	].join("\n"),
 );
