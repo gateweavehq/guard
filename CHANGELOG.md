@@ -10,6 +10,34 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-24
+
+A small release: pages now tell the browser that they use no camera, microphone, location, payment or
+USB, and the script that updates a self-hosted copy handles two more cases. No migration.
+
+### Security
+
+- **Browser features denied on pages.** Every page is sent with
+  `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()`. Guard uses none
+  of these, so a script that got into a page cannot ask for them.
+  ([#117](https://github.com/gateweavehq/guard/pull/117))
+
+### Fixed
+
+- **Updating a self-hosted copy after diverging tags.** `scripts/update-copy.mjs` merges against the
+  installed release itself, also when that release's tag is not an ancestor of the next one.
+  ([#109](https://github.com/gateweavehq/guard/pull/109))
+- **A manual copy update can be checked before it is committed.** After resolving conflicts,
+  `update-copy.mjs --check-staged <version>` checks offline that the staged update keeps the copy's
+  top-level Worker and D1 settings, refuses duplicate D1 bindings and finds left-over conflict
+  markers. `docs/self-hosting.md` describes the steps. ([#110](https://github.com/gateweavehq/guard/pull/110))
+
+### Changed
+
+- **Dependencies must be 14 days old.** A frozen install refuses any dependency version published
+  less than 14 days earlier, as in the other Gateweave repositories.
+  ([#115](https://github.com/gateweavehq/guard/pull/115), [#108](https://github.com/gateweavehq/guard/pull/108))
+
 ## [0.10.0] - 2026-12-19
 
 Guard now runs two checks of its own next to Cloudflare's Security Insights: account API tokens that
