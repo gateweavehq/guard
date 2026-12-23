@@ -17,6 +17,9 @@ allowBuilds:
   esbuild: true
   workerd: true
 
+# A dependency version may enter only 14 days (20160 minutes) after it was published. Frozen
+# installs in CI check the whole lockfile against this window. Exceptions below are exact versions.
+minimumReleaseAge: 20160
 minimumReleaseAgeExclude:
   - lucide-react@1.62.0
   - better-call@1.4.5
