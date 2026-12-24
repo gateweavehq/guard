@@ -4,8 +4,10 @@
 // `vite build` first.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { hashPassword } from "better-auth/crypto";
+import { CORE_PERSON, coreRows } from "./core-rows.ts";
 
 const root = resolve(import.meta.dirname, "..");
 process.chdir(root);
@@ -34,15 +36,30 @@ writeFileSync(builtConfig, JSON.stringify(config));
 
 // Run the tools with this Node, not through a shell: Playwright stops the server by killing this
 // process, and a shell in between would leave the server running (and Playwright waiting).
-const migrated = spawnSync(
-	process.execPath,
-	[
-		resolve(root, "node_modules/wrangler/bin/wrangler.js"),
-		...["d1", "migrations", "apply", "DB", "--local", "--persist-to", state],
-	],
-	{ stdio: "inherit" },
-);
-if (migrated.status !== 0) process.exit(migrated.status ?? 1);
+function wrangler(...args) {
+	const run = spawnSync(
+		process.execPath,
+		[
+			resolve(root, "node_modules/wrangler/bin/wrangler.js"),
+			...args,
+			"--local",
+			"--persist-to",
+			state,
+		],
+		{ stdio: "inherit" },
+	);
+	if (run.status !== 0) process.exit(run.status ?? 1);
+}
+
+wrangler("d1", "migrations", "apply", "DB");
+
+// What the tests cannot make for themselves, written before the server opens the database: once
+// it has, a second process writing to the same file can lose to the server's own writes and be
+// refused with SQLITE_BUSY.
+mkdirSync(state, { recursive: true });
+const seedFile = resolve(state, "seed.sql");
+writeFileSync(seedFile, coreRows(await hashPassword(CORE_PERSON.password), Date.now()));
+wrangler("d1", "execute", "DB", "--file", seedFile);
 
 const server = spawn(
 	process.execPath,
