@@ -325,6 +325,50 @@ test("leaves real conflicts to be resolved, naming them, with nothing grafted", 
 	assert.match(read("src/app.txt"), /<<<<<<</);
 });
 
+/** What the button copies between releases: a changelog with lines the next release rewrites. */
+function changelogBetweenReleases() {
+	writeFileSync(
+		join(copy, "CHANGELOG.md"),
+		"# Changelog\n\n## [Unreleased]\n\n- Something new.\n\n## [0.9.0] - 2026-01-01\n",
+	);
+	run(copy, "commit", "--quiet", "-am", "a copy made between releases");
+}
+
+test("takes the release's changelog when that is all that conflicts", () => {
+	changelogBetweenReleases();
+	const before = run(copy, "rev-parse", "HEAD");
+	const result = update();
+	assert.equal(result.status, 0, result.stderr);
+	assert.match(result.stdout, /CHANGELOG\.md conflicted/);
+	assert.equal(read("CHANGELOG.md"), RELEASES["v0.10.0"]["CHANGELOG.md"]);
+	assert.equal(read("src/app.txt"), "two\n");
+	assert.match(read("wrangler.jsonc"), /my-database/);
+	assert.equal(run(copy, "log", "-1", "--format=%P"), before);
+	assert.equal(run(copy, "status", "--porcelain"), "");
+});
+
+test("still stops for code and wrangler.jsonc when the changelog conflicts too", () => {
+	changelogBetweenReleases();
+	writeFileSync(join(copy, "src/app.txt"), "our own one\n");
+	writeFileSync(
+		join(copy, "wrangler.jsonc"),
+		read("wrangler.jsonc").replace(
+			"// Optional: A.",
+			'"tail_consumers": [],\n\t// Optional: ours.',
+		),
+	);
+	run(copy, "commit", "--quiet", "-am", "something of ours");
+	const head = run(copy, "rev-parse", "HEAD");
+	const result = update();
+	assert.equal(result.status, 1);
+	assert.match(
+		result.stderr,
+		/left conflicts with what this copy changed:\n {2}src\/app\.txt\n {2}wrangler\.jsonc\n\n/,
+	);
+	assert.equal(run(copy, "diff", "--name-only", "--diff-filter=U"), "src/app.txt\nwrangler.jsonc");
+	assert.equal(run(copy, "rev-parse", "HEAD"), head);
+});
+
 test("checks staged recovery offline without committing or staging unrelated files", () => {
 	writeFileSync(join(copy, "src/app.txt"), "custom\n");
 	run(copy, "commit", "-am", "local edit");

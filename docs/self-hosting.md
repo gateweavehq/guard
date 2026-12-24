@@ -424,12 +424,13 @@ The script makes one local commit and pushes nothing. It keeps the copy's own ch
 its Worker and database names in `wrangler.jsonc` and its name in `package.json`. Workflows and
 Dependabot stay out if the copy left them out. A copy made between releases may conflict even in
 files you never edited: the button copied files from after the release named in `CHANGELOG.md`.
+A conflict in `CHANGELOG.md` itself takes the release's version and does not stop the update.
 To choose a specific newer release, end the third command with
 `node --input-type=module - --to v1.2.3`.
 
 If the update stops, run `git status`. Resolve each conflict, keeping your own Worker name
 and D1 bindings, names and IDs. Compare with `git show HEAD:wrangler.jsonc`. Stage only
-the files you resolved, for example `git add -- CHANGELOG.md` if that was the only conflict.
+the files you resolved, for example `git add -- wrangler.jsonc` if that was the only conflict.
 Review `git diff --cached` for unexpected changes, including new resources. Before committing,
 run this offline check in Git Bash or PowerShell 7 with the target release from the message.
 The first command checks the local copy of the upstream script before executing it:
