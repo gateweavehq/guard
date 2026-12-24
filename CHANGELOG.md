@@ -10,6 +10,51 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-24
+
+**Before you update a copy that Workers Builds deploys:** this release builds with Bun. If the build
+command under the Worker's Settings › Build starts with `pnpm`, change it to `npm run build` and the
+deploy command to `npm run deploy` first. Both also work with the release you run now. Otherwise the
+build stops and your copy keeps its old version. See
+[Updating](https://github.com/gateweavehq/guard/blob/main/docs/self-hosting.md#updating).
+
+Guard is now installed and run with Bun 1.5 instead of pnpm. A finding filed in Track keeps its issue
+when a repository changes its package manager.
+
+### Changed
+
+- **Built with Bun.** `bun install` and `bun run deploy` take the place of `pnpm install` and
+  `pnpm run deploy`, and `bun run wrangler` that of `pnpm wrangler`. Node.js stays: Wrangler, the
+  build and the tests run on it. A new version of a package still has to be 14 days old before an
+  install takes it. See [docs/bun.md](https://github.com/gateweavehq/guard/blob/main/docs/bun.md).
+  ([#128](https://github.com/gateweavehq/guard/pull/128))
+- **Dependencies:** Wrangler 4.173.0 and Miniflare 5.20261208.0, which build, deploy and test Guard.
+  ([#134](https://github.com/gateweavehq/guard/pull/134))
+
+### Fixed
+
+- **A Track issue stays with its finding when the lockfile changes.** After a move from npm or pnpm
+  to Bun, a finding that someone had filed in Track came back as a new finding without its issue, and
+  filing it again made a second one. The new finding now takes over the issue, who filed it and
+  whether a fix was asked for, under the same conditions as a dismissal in 0.12.0. Findings that
+  reach Track as events still clear under the old lockfile and open under the new one.
+  ([#133](https://github.com/gateweavehq/guard/pull/133))
+- **An update no longer stops at `CHANGELOG.md`.** When a copy made with the Deploy button conflicts
+  in that file, the update script takes the release's version and goes on. Conflicts in other files
+  still stop it. ([#137](https://github.com/gateweavehq/guard/pull/137))
+
+### If you run your own
+
+- Install [Bun](https://bun.com/docs/installation) 1.5 if you deploy from the command line, then run
+  `bun install` and `bun run deploy`. The first `bun install` replaces what pnpm put in
+  `node_modules`.
+- There is no migration, and no new variable, secret or binding, so you can go back to 0.12.0 without
+  losing anything.
+- If you take Dependabot's pull requests: it leaves entries out of `bun.lock`. `bun run repair:lock <PR>`
+  makes the lock again. ([#135](https://github.com/gateweavehq/guard/pull/135),
+  [#136](https://github.com/gateweavehq/guard/pull/136),
+  [#138](https://github.com/gateweavehq/guard/pull/138))
+
 ## [0.12.0] - 2026-12-24
 
 Repositories that use Bun are checked for vulnerable packages, and a finding you dismissed stays
