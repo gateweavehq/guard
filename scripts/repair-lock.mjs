@@ -7,12 +7,11 @@
 // `bun install` does not put them back. So this starts from the lock on `main`, takes over only
 // what the pull request changes in package.json files, and lets Bun work out the rest.
 //
-// It stops when a package has another version or hash than in the pull request. The result is left
-// uncommitted, for a pull request of its own. It pushes nothing and runs no install script.
+// It stops when Bun locks a version or hash that neither the pull request nor main has. The result is
+// left uncommitted, for a pull request of its own. It pushes nothing and runs no install script.
 
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { isDeepStrictEqual } from "node:util";
 
 const LOCK = "bun.lock";
 
@@ -40,28 +39,28 @@ function packagesOf(text) {
 	return JSON.parse(run("bun", ["-e", parse], text));
 }
 
-// An entry is [name@version, …, { fields }, hash]. A workspace package has no hash.
-const nameAndHash = (entry) =>
-	entry && [
-		entry[0],
-		...entry
-			.slice(1)
-			.filter((part) => typeof part === "string")
-			.slice(-1),
-	];
+/**
+ * Every name@version of a lock with its hash. Where a package sits in the tree is left out: Bun and
+ * Dependabot's updater may place the same version differently. An entry is
+ * [name@version, …, { fields }, hash], and a package of this repository has no hash.
+ */
+const hashesOf = (packages) =>
+	new Map(
+		Object.values(packages).map(([id, ...rest]) => [
+			id,
+			rest.filter((part) => typeof part === "string").at(-1),
+		]),
+	);
 
-/** What is wrong with the lock Bun made, as lines to print. */
+/** What Bun locked that neither the pull request nor main has, as lines to print. */
 function problems({ main, proposed, made }) {
 	const found = [];
-	for (const [key, entry] of Object.entries(proposed)) {
-		if (!isDeepStrictEqual(nameAndHash(entry), nameAndHash(made[key]))) {
-			found.push(`${key}: ${entry[0]} in the pull request, ${made[key]?.[0] ?? "nothing"} here`);
+	for (const [id, hash] of made) {
+		if (proposed.has(id)) {
+			if (proposed.get(id) !== hash) found.push(`${id} has another hash in the pull request`);
+		} else if (!main.has(id) || main.get(id) !== hash) {
+			found.push(`${id} is neither in the pull request nor on main`);
 		}
-	}
-	for (const [key, entry] of Object.entries(made)) {
-		// The updater drops whole packages too, so one that main has as well is no surprise.
-		if (proposed[key] || isDeepStrictEqual(nameAndHash(main[key]), nameAndHash(entry))) continue;
-		found.push(`${key}: ${entry[0]} is not in the pull request`);
 	}
 	return found;
 }
@@ -97,17 +96,19 @@ function repair(number) {
 			throw new Stop(`${error.message}\n${MOVED}`);
 		}
 		run("bun", ["install", "--lockfile-only", "--ignore-scripts"]);
-		const made = packagesOf(readFileSync(LOCK, "utf8"));
-		const proposed = packagesOf(git("show", `${head}:${LOCK}`));
-		const found = problems({ main: packagesOf(before), proposed, made });
+		const made = hashesOf(packagesOf(readFileSync(LOCK, "utf8")));
+		const proposed = hashesOf(packagesOf(git("show", `${head}:${LOCK}`)));
+		const found = problems({ main: hashesOf(packagesOf(before)), proposed, made });
 		if (found.length > 0) {
 			throw new Stop(
 				`The lock Bun made differs from #${number}:\n  ${found.join("\n  ")}\n` + MOVED,
 			);
 		}
-		const back = Object.keys(made).filter((key) => !proposed[key]);
-		console.log(`${LOCK} is made again: ${Object.keys(made).length} packages, as in #${number}.`);
+		const back = [...made.keys()].filter((id) => !proposed.has(id));
+		const gone = [...proposed.keys()].filter((id) => !made.has(id));
+		console.log(`${LOCK} is made again for #${number}, with ${made.size} packages.`);
 		if (back.length > 0) console.log(`Missing in #${number}, and back: ${back.join(", ")}`);
+		if (gone.length > 0) console.log(`Only in #${number}, not needed here: ${gone.join(", ")}`);
 		console.log("Next: bun install, bun run verify, then commit.");
 	} catch (error) {
 		// The checkout was clean, so these files hold nothing but what this script wrote.
