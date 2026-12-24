@@ -93,6 +93,12 @@ export const connection = sqliteTable(
 		 * missing. Null until a scan, and when Traffic could not list the zones.
 		 */
 		dnssecOutcome: text("dnssec_outcome"),
+		/**
+		 * How much of a repository's dependencies the last scan checked, for a GitHub connection: `ok`,
+		 * or `partial`, `unread`, `unsupported` or `none` (`LockfilesOutcome`). Null for a Cloudflare
+		 * connection and until a scan.
+		 */
+		lockfilesOutcome: text("lockfiles_outcome"),
 	},
 	(table) => [
 		uniqueIndex("connection_target_unique").on(table.organizationId, table.kind, table.target),

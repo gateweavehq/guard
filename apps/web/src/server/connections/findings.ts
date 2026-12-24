@@ -98,7 +98,16 @@ export interface RepositoryFindings {
 	unjudged: string[];
 	/** GitHub listed only part of the repository, so no finding can be called gone. */
 	partial: boolean;
+	/** How much of the repository's dependencies this scan could check, for the connections page. */
+	lockfilesOutcome: LockfilesOutcome;
 }
+
+/**
+ * `ok`: every lockfile was read. `partial`: GitHub listed only part of the files. `unread`: a
+ * lockfile was too large or could not be parsed. `unsupported`: a lockfile Guard does not read,
+ * such as `yarn.lock` or `bun.lock`. `none`: no lockfile at all. The first that applies wins.
+ */
+export type LockfilesOutcome = "ok" | "partial" | "unread" | "unsupported" | "none";
 
 /** One finding per lockfile, package and advisory, as `dependencyFingerprint` names them. */
 export async function dependencyFindings(scan: RepositoryScan): Promise<RepositoryFindings> {
@@ -132,5 +141,14 @@ export async function dependencyFindings(scan: RepositoryScan): Promise<Reposito
 			});
 		}
 	}
-	return { findings: dedupe(found), unjudged, partial: scan.truncated };
+	const lockfilesOutcome: LockfilesOutcome = scan.truncated
+		? "partial"
+		: unjudged.length > 0
+			? "unread"
+			: scan.unsupported.length > 0
+				? "unsupported"
+				: scan.lockfiles.length === 0
+					? "none"
+					: "ok";
+	return { findings: dedupe(found), unjudged, partial: scan.truncated, lockfilesOutcome };
 }

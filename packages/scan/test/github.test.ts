@@ -126,6 +126,9 @@ describe("listLockfiles", () => {
 					},
 					{ path: "package.json", type: "blob", sha: "f".repeat(40), size: 10 },
 					{ path: "pnpm-lock.yaml.d", type: "tree", sha: "0".repeat(40) },
+					{ path: "web/yarn.lock", type: "blob", sha: "1".repeat(40), size: 10 },
+					{ path: "bun.lock", type: "blob", sha: "2".repeat(40), size: 10 },
+					{ path: "vendor/node_modules/y/yarn.lock", type: "blob", sha: "3".repeat(40), size: 10 },
 				],
 			}),
 		);
@@ -138,6 +141,7 @@ describe("listLockfiles", () => {
 			["pnpm-lock.yaml", "pnpm"],
 		]);
 		expect(list.tooLarge.map((entry) => entry.path)).toEqual(["huge/package-lock.json"]);
+		expect(list.unsupported).toEqual(["bun.lock", "web/yarn.lock"]);
 		expect(list.truncated).toBe(true);
 	});
 

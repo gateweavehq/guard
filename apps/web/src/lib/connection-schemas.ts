@@ -132,6 +132,11 @@ export interface ConnectionView {
 	 * for a repository, until the first scan, and when Traffic could not list the zones.
 	 */
 	dnssecOutcome: string | null;
+	/**
+	 * How much of a repository's dependencies the last scan checked: `ok`, `partial`, `unread`,
+	 * `unsupported` or `none`. Null for a Cloudflare connection and until the first scan.
+	 */
+	lockfilesOutcome: string | null;
 }
 
 export interface ConnectionsPage {

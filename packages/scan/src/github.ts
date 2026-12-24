@@ -5,7 +5,7 @@ import {
 } from "./credential-impact";
 import { UpstreamError } from "./errors";
 import { apiBase, type FetchOptions, readJson, retryAfterSeconds, send } from "./http";
-import { type LockfileFormat, lockfileFormat } from "./lockfiles";
+import { isUnreadLockfile, type LockfileFormat, lockfileFormat } from "./lockfiles";
 import { NAME, OWNER, type RepositoryName } from "./repository-name";
 
 export { parseRepositoryName, type RepositoryName } from "./repository-name";
@@ -131,6 +131,8 @@ export interface LockfileList {
 	readonly lockfiles: readonly LockfileEntry[];
 	/** Lockfiles too large to read. */
 	readonly tooLarge: readonly LockfileEntry[];
+	/** Lockfiles of package managers Guard does not read, such as `yarn.lock` or `bun.lock`. */
+	readonly unsupported: readonly string[];
 	/** GitHub listed only part of a very large repository; some lockfiles may be missing. */
 	readonly truncated: boolean;
 }
@@ -161,15 +163,20 @@ export async function listLockfiles(
 	const { tree, truncated } = await readJson("github", response, treeResponse);
 	const lockfiles: LockfileEntry[] = [];
 	const tooLarge: LockfileEntry[] = [];
+	const unsupported: string[] = [];
 	for (const item of tree) {
 		if (item.type !== "blob" || item.path.split("/").includes("node_modules")) continue;
 		const format = lockfileFormat(item.path);
-		if (format === null) continue;
+		if (format === null) {
+			if (isUnreadLockfile(item.path)) unsupported.push(item.path);
+			continue;
+		}
 		const entry = { path: item.path, format, sha: item.sha, size: item.size ?? 0 };
 		(entry.size > MAX_LOCKFILE_BYTES ? tooLarge : lockfiles).push(entry);
 	}
 	lockfiles.sort((a, b) => (a.path < b.path ? -1 : 1));
-	return { lockfiles, tooLarge, truncated };
+	unsupported.sort();
+	return { lockfiles, tooLarge, unsupported, truncated };
 }
 
 /** A file's text by its blob id. GitHub sends blobs of up to 100 MB raw. */
