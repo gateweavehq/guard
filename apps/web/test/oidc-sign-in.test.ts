@@ -152,7 +152,7 @@ async function sessionIdsOf(guard: Guard, userId: string) {
 	const { results } = await guard.db
 		.prepare("SELECT oidc_sid FROM session WHERE user_id = ?")
 		.bind(userId)
-		.all();
+		.all<{ oidc_sid: string | null }>();
 	return results.map((row: { oidc_sid: string | null }) => row.oidc_sid);
 }
 
