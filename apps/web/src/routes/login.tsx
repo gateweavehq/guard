@@ -163,20 +163,12 @@ function SignInForm() {
 					</>
 				)}
 
+				{/* Closed to new accounts, the page tells members first that it is still theirs. */}
 				{options.signUpClosed && (
 					<p className="text-center text-sm text-muted-foreground">
 						{mode === "sign-up"
-							? "This server takes new accounts by invitation. Use the address you were invited with. "
-							: "This server takes new accounts by invitation. "}
-						{options.requestAccessUrl && (
-							<a
-								href={options.requestAccessUrl}
-								rel="noopener"
-								className="font-medium text-foreground underline-offset-4 hover:underline"
-							>
-								Ask for access
-							</a>
-						)}
+							? "This server takes new accounts by invitation. Use the address you were invited with."
+							: "Members can sign in without a new invitation."}
 					</p>
 				)}
 
@@ -230,8 +222,26 @@ function SignInForm() {
 					</LiveButton>
 				</form>
 
+				{mode === "sign-in" && options.signUpClosed && (
+					<p className="text-center text-sm text-muted-foreground">
+						New accounts are by invitation only.{" "}
+						{options.requestAccessUrl && (
+							<a
+								href={options.requestAccessUrl}
+								rel="noopener"
+								className="font-medium text-foreground underline-offset-4 hover:underline"
+							>
+								Ask for access
+							</a>
+						)}
+					</p>
+				)}
 				<p className="text-center text-sm text-muted-foreground">
-					{mode === "sign-in" ? "New to Gateweave Guard? " : "Already have an account? "}
+					{mode === "sign-up"
+						? "Already have an account? "
+						: options.signUpClosed
+							? "Have an invitation? "
+							: "New to Gateweave Guard? "}
 					<button
 						type="button"
 						className="font-medium text-foreground underline-offset-4 hover:underline"
