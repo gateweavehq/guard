@@ -72,6 +72,8 @@ describe("hourly Track reporting", () => {
 
 	beforeEach(async () => {
 		world = await startWorld({ scheduledClock: true });
+		// Guard mails only proven addresses; the owner proved theirs.
+		await world.guard.db.prepare("UPDATE user SET email_verified = 1").run();
 	});
 	afterEach(async () => {
 		await world?.dispose();

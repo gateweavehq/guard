@@ -38,11 +38,16 @@ async function digestsTo(world: World, name: string): Promise<SentEmail[]> {
 	);
 }
 
-/** An owner (owner), an admin (ada) and a member (mia), with one critical finding already known. */
+/**
+ * An owner (owner), an admin (ada) and a member (mia), all with verified addresses, and one critical
+ * finding already known.
+ */
 async function workspaceWithFinding() {
 	const world = await startWorld();
 	const ada = await world.addMember("ada", "admin");
 	const mia = await world.addMember("mia");
+	// Guard mails only proven addresses; these three proved theirs.
+	await world.guard.db.prepare("UPDATE user SET email_verified = 1").run();
 	const account = world.upstream.addAccount(ACCOUNT_ID, cloudflareToken(1), [
 		insight("i1", "hsts_not_enabled", "example.com", "Critical"),
 	]);
@@ -204,6 +209,37 @@ describe("the email about new serious findings", () => {
 			expect(everything).not.toContain(HINT);
 			expect(everything).not.toContain(ACCOUNT_ID);
 		}
+	});
+});
+
+describe("an address that was never verified", () => {
+	let fixture: Awaited<ReturnType<typeof workspaceWithFinding>>;
+
+	beforeAll(async () => {
+		fixture = await workspaceWithFinding();
+	});
+	afterAll(async () => {
+		await fixture?.world.dispose();
+	});
+
+	// Where sign-up is open, anyone can join with another person's address: Guard mails only
+	// addresses that were proven, as it does for credential-impact notices.
+	it("gets no alert and no summary, though its role or switch would", async () => {
+		const { world, account, connection } = fixture;
+		const uma = await world.addMember("uma", "admin");
+		await world.guard.db
+			.prepare("UPDATE user SET email_verified = 0 WHERE id = ?1")
+			.bind(uma.userId)
+			.run();
+		await world.scanDue([connection.id]);
+		account.insights.push(insight("i2", "dmarc", "example.com", "Critical"));
+		await world.scanDue([connection.id]);
+		expect(await alertsTo(world, "ada")).toHaveLength(1);
+		expect(await alertsTo(world, "uma")).toEqual([]);
+
+		await world.guard.runScheduled(0, "0 * * * *", nextMonday());
+		expect(await digestsTo(world, "owner")).toHaveLength(1);
+		expect(await digestsTo(world, "uma")).toEqual([]);
 	});
 });
 

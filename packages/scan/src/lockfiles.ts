@@ -30,6 +30,14 @@ const FORMATS: Readonly<Record<string, LockfileFormat>> = {
 	"npm-shrinkwrap.json": "npm",
 };
 
+/** Lockfiles of package managers Guard does not read yet. A repository with one is not checked. */
+const UNREAD_NAMES = new Set(["yarn.lock", "bun.lock", "bun.lockb", "deno.lock"]);
+
+/** Whether a path names a lockfile that Guard cannot read, such as `yarn.lock` or `bun.lock`. */
+export function isUnreadLockfile(path: string): boolean {
+	return UNREAD_NAMES.has(path.slice(path.lastIndexOf("/") + 1));
+}
+
 /** The lockfile format a path names, or null when it is not a lockfile Guard reads. */
 export function lockfileFormat(path: string): LockfileFormat | null {
 	const name = path.slice(path.lastIndexOf("/") + 1);

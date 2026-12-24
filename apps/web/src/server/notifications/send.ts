@@ -53,7 +53,11 @@ interface Workspace {
 	name: string;
 }
 
-/** The members of a workspace who get this kind of email: their switch, else their role's default. */
+/**
+ * The members of a workspace who get this kind of email: their switch, else their role's default.
+ * Only verified addresses, as for credential-impact notices: where sign-up is open, someone could
+ * otherwise join with another person's address and have Guard mail them.
+ */
 async function recipientsOf(db: Database, workspaceId: string, kind: Kind): Promise<Recipient[]> {
 	const { results } = await db.$client
 		.prepare(
@@ -62,7 +66,7 @@ async function recipientsOf(db: Database, workspaceId: string, kind: Kind): Prom
 			JOIN user u ON u.id = m.user_id
 			LEFT JOIN notification_preference p
 				ON p.organization_id = m.organization_id AND p.user_id = m.user_id
-			WHERE m.organization_id = ?1 ORDER BY m.created_at, u.id`,
+			WHERE m.organization_id = ?1 AND u.email_verified = 1 ORDER BY m.created_at, u.id`,
 		)
 		.bind(workspaceId)
 		.all<{ user_id: string; email: string; role: string; choice: number | null }>();

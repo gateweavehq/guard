@@ -88,9 +88,26 @@ describe("dependencyFindings", () => {
 			commit: "c".repeat(40),
 			lockfiles,
 			tooLarge: [],
+			unsupported: [],
 			truncated: false,
 			...extra,
 		}) satisfies RepositoryScan;
+
+	it("says when no dependency of the repository was checked, and why", async () => {
+		const read = { path: "package-lock.json", format: "npm" as const, packages: 3, vulnerable: [] };
+		const outcome = async (...args: Parameters<typeof scan>) =>
+			(await dependencyFindings(scan(...args))).lockfilesOutcome;
+		expect(await outcome([read])).toBe("ok");
+		expect(await outcome([])).toBe("none");
+		expect(await outcome([], { unsupported: ["yarn.lock"] })).toBe("unsupported");
+		// A lockfile Guard reads does not hide one it cannot read.
+		expect(await outcome([read], { unsupported: ["web/bun.lock"] })).toBe("unsupported");
+		expect(await outcome([read], { tooLarge: ["huge/pnpm-lock.yaml"] })).toBe("unread");
+		expect(
+			await outcome([{ path: "old/package-lock.json", format: "npm", unreadable: "version 1" }]),
+		).toBe("unread");
+		expect(await outcome([read], { truncated: true, unsupported: ["yarn.lock"] })).toBe("partial");
+	});
 
 	it("makes one finding per lockfile, package and advisory, and says which it could not judge", async () => {
 		const vulnerable = [

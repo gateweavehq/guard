@@ -736,6 +736,23 @@ describe("scanning a repository", () => {
 		expect((await world.findings()).body.findings).toEqual([]);
 	});
 
+	it("records when a repository's dependencies were not checked", async () => {
+		const repository = world.upstream.addRepository("acme/yarn", token, 43, {
+			"yarn.lock": "# yarn lockfile v1\n",
+		});
+		const { connection, scan } = await world.connectGithub("acme/yarn", token);
+		expect(scan).toMatchObject({ outcome: "ok", found: 0 });
+		expect(await world.lockfilesOutcome(connection.id)).toBe("unsupported");
+
+		delete repository.lockfiles["yarn.lock"];
+		await world.scanDue([connection.id]);
+		expect(await world.lockfilesOutcome(connection.id)).toBe("none");
+
+		repository.lockfiles["package-lock.json"] = npmLock({ lodash: "4.17.21" });
+		await world.scanDue([connection.id]);
+		expect(await world.lockfilesOutcome(connection.id)).toBe("ok");
+	});
+
 	it("records an outage of OSV and changes no finding", async () => {
 		const repository = world.upstream.repositories.get("acme/shop");
 		if (!repository) throw new Error("expected the repository");
