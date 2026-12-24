@@ -44,7 +44,7 @@ own URL. A Preview gets none of the Worker's bindings or secrets, so its address
 is not set up, and it cannot reach your data. To make Previews work, create another D1 database and
 apply the migrations to it, name it and the Durable Objects under `previews` in `wrangler.jsonc` as
 [Cloudflare's guide](https://developers.cloudflare.com/workers/previews/resources/) shows, and give
-them a secret of their own with `pnpm wrangler preview base-config secret put BETTER_AUTH_SECRET`.
+them a secret of their own with `bun run wrangler preview base-config secret put BETTER_AUTH_SECRET`.
 If you don't need them, untick **Enable Preview builds** on the form, or turn them off later under
 Settings › Build › Branch control.
 
@@ -56,17 +56,18 @@ updates that were tested together. Delete the file unless you want them, and clo
 
 The [quickstart](quickstart.md) walks this path from a fresh clone to a connected Cloudflare account.
 
-Requirements: Node.js 24 (22+ works) and pnpm 12.
+Requirements: [Node.js](https://nodejs.org) 24 (22+ works) and
+[Bun](https://bun.com/docs/installation) 1.5.
 
 ```sh
 git clone https://github.com/gateweavehq/guard.git
 cd guard
-pnpm install
-pnpm wrangler login
-pnpm run deploy
+bun install
+bun run wrangler login
+bun run deploy
 ```
 
-`pnpm wrangler` runs the Wrangler version Guard pins, from the repository root. The Worker and its
+`bun run wrangler` runs the Wrangler version Guard pins, from the repository root. The Worker and its
 database are named `gateweave-guard`. To use other names, change `name` and `database_name` in
 `wrangler.jsonc` before the first deploy.
 
@@ -76,7 +77,7 @@ The first deploy does three things:
 2. It generates `BETTER_AUTH_SECRET`, which is never shown.
 3. It applies the migrations.
 
-Every later `pnpm run deploy` builds, applies new migrations, and only then deploys.
+Every later `bun run deploy` builds, applies new migrations, and only then deploys.
 
 Then open the Worker's address and create an account, which owns the deployment.
 
@@ -101,7 +102,7 @@ people. To choose, make the database yourself before the first deploy, with a lo
 (`wnam`, `enam`, `weur`, `eeur`, `apac` or `oc`), or with a jurisdiction (`eu`) to keep it in one:
 
 ```sh
-pnpm wrangler d1 create gateweave-guard --location apac
+bun run wrangler d1 create gateweave-guard --location apac
 ```
 
 Then pick it instead of **+ Create new** on the button's form, or put its id in `wrangler.jsonc` as
@@ -115,7 +116,7 @@ Everything except `BETTER_AUTH_SECRET` is optional. Set them in the Cloudflare d
 Pages › your Worker › Settings › Variables and Secrets), or from the repository root:
 
 ```sh
-pnpm wrangler secret put BETTER_AUTH_URL
+bun run wrangler secret put BETTER_AUTH_URL
 ```
 
 Keep tokens, keys and email addresses as secrets. Plain variables stay through a deploy too,
@@ -147,7 +148,7 @@ because `wrangler.jsonc` sets `keep_vars`.
 
 Guard has an MCP server at `https://<your-guard>/mcp`. It needs `BETTER_AUTH_URL` set to your
 public address, because the sign-in an assistant does is bound to it: without that, `/mcp` answers
-404. Apply the migrations (`pnpm run deploy` does), since it adds tables for the sign-in.
+404. Apply the migrations (`bun run deploy` does), since it adds tables for the sign-in.
 
 In Claude Code:
 
@@ -176,13 +177,13 @@ and scans: the first scan runs while they wait, then every day, and whenever an 
 `SECRETS_KEY` is 32 random bytes in base64, such as `openssl rand -base64 32`. It seals every token
 before it is stored (AES-256-GCM, with a key derived from it and the workspace, so a token copied
 into another row does not open). Without it, or with one shorter than 32 bytes, the page says the
-server is not set up for connections and refuses to take a token. `pnpm dev:setup` makes one for
+server is not set up for connections and refuses to take a token. `bun run dev:setup` makes one for
 local development.
 
 **Changing it.** Set the new key as `SECRETS_KEY` and the old one as `SECRETS_KEY_PREVIOUS`. The
 daily run seals every token again under the new key, up to 500 a run, and logs `secrets:` with how
 many it sealed, how many opened with neither key and how many are still under another.
-`pnpm secrets:key-id` prints a key's id when you pipe the key to it, one key at a time, and never
+`bun run secrets:key-id` prints a key's id when you pipe the key to it, one key at a time, and never
 prints the key. Remove `SECRETS_KEY_PREVIOUS` only after a run logs `primary=` with the new key's
 id, `previous=` with the old key's id, and `left=0 settled=true`. With a gradual deployment, the
 one-hour wait counts from when the new version serves all traffic. A token that opens with neither key is not lost
@@ -291,7 +292,7 @@ continuing means agreeing to them.
 ### Email
 
 Guard sends email through [Cloudflare Email Service](https://developers.cloudflare.com/email-service/).
-Onboard the sender's domain once with `pnpm wrangler email sending enable example.com`, then set
+Onboard the sender's domain once with `bun run wrangler email sending enable example.com`, then set
 `EMAIL_FROM` to an address on it. Without email, Guard works, but invitations have to be accepted
 from a link that an admin copies, and nobody can reset a forgotten password for themselves.
 
@@ -316,7 +317,7 @@ reset link, from the repository root. Find their `id` in this list. Don't paste 
 sent you into a command, as it could run as part of it:
 
 ```sh
-pnpm wrangler d1 execute DB --remote --command "SELECT id, email FROM user ORDER BY email"
+bun run wrangler d1 execute DB --remote --command "SELECT id, email FROM user ORDER BY email"
 ```
 
 Then make a link for that `id`. It works once, for an hour, and using it signs them out everywhere.
@@ -328,7 +329,7 @@ TOKEN=$(openssl rand -hex 32)
 IDENTIFIER="reset-password:$TOKEN"
 HASH=$(printf %s "$IDENTIFIER" | openssl dgst -sha256 -binary | openssl base64 -A | tr '+/' '-_' | tr -d '=')
 ROW_ID=$(openssl rand -hex 16)
-pnpm wrangler d1 execute DB --remote --command \
+bun run wrangler d1 execute DB --remote --command \
   "INSERT INTO verification (id, identifier, value, expires_at) VALUES ('$ROW_ID', '$HASH', '$PERSON', (unixepoch() + 3600) * 1000)"
 echo "https://your-server/reset-password#$TOKEN"
 ```
@@ -385,7 +386,7 @@ before a deletion brings the person back.
 A page that could not be loaded because the database did not answer says so, with a reference of
 eight characters such as `1a2b3c4d`. The page shows nothing else of the failure. Search the
 Worker's logs for the reference (Workers Logs in the dashboard, which `wrangler.jsonc` turns on, or
-`pnpm wrangler tail` while it happens): the line `d1: a query failed (…), reference 1a2b3c4d: …`
+`bun run wrangler tail` while it happens): the line `d1: a query failed (…), reference 1a2b3c4d: …`
 says what kind of failure it was and which statement, without the values it was given. A scan or a
 scheduled run that failed for the same reason has such a line too. See
 [the architecture notes](architecture.md#when-a-query-of-d1-fails).
@@ -396,11 +397,19 @@ scheduled run that failed for the same reason has such a line too. See
 
 ```sh
 git pull
-pnpm install
-pnpm run deploy
+bun install
+bun run deploy
 ```
 
 The deploy applies new D1 migrations before the new code goes live.
+
+**From a release that used pnpm:** releases up to 0.11.0 were installed with pnpm, and later ones are
+installed with Bun. Install [Bun](https://bun.com/docs/installation) 1.5 and keep Node.js. The first
+`bun install` replaces what pnpm put in `node_modules`. If Workers Builds deploys your copy, open the
+Worker's Settings › Build before you push the update. A build or deploy command that starts with
+`pnpm` stops with "This project is configured to use bun": change `pnpm run build` to
+`bun run build` and `pnpm run deploy` to `bun run deploy`. A command that starts with `npm run` can
+stay. Workers Builds takes the Bun version from `package.json`.
 
 **Button:** a copy made with the button has no history in common with this repository, so `git pull`
 refuses. To bring it to the latest release, run these commands from the copy:

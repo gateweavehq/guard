@@ -9,15 +9,15 @@ description: Start Gateweave Guard locally (Workers, D1 and Durable Objects via 
 ## Start
 
 ```sh
-pnpm doctor       # toolchain, setup and port check, with fixes
-pnpm dev:setup    # first time only: .dev.vars + local D1 migrations
-pnpm dev          # http://localhost:4760
+bun run doctor       # toolchain, setup and port check, with fixes
+bun run dev:setup    # first time only: .dev.vars + local D1 migrations
+bun run dev          # http://localhost:4760
 ```
 
 - Gateweave products use 47xx ports (site 4700, Track 4710, Agents 4720, Mail 4750, Guard 4760,
-  preview 4761), and `pnpm dev` fails instead of moving when 4760 is taken. Check whether a Guard
+  preview 4761), and `bun run dev` fails instead of moving when 4760 is taken. Check whether a Guard
   dev server is already running and reuse it. Otherwise pick another port next to it:
-  `pnpm --filter @gateweave/guard-web exec vite dev --port 4762`.
+  `bun run --cwd apps/web vite dev --port 4762`.
 - Don't run two dev servers at once. They would share the local state in
   `apps/web/.wrangler/state`.
 - Server code reloads on save. After installing a dependency, restart the server.
@@ -36,4 +36,4 @@ pnpm dev          # http://localhost:4760
 ## Reset local data
 
 Stop the dev server first. To start over, delete `apps/web/.wrangler/state` (all local users and
-workspaces) and run `pnpm dev:setup` again.
+workspaces) and run `bun run dev:setup` again.

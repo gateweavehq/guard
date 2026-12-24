@@ -18,7 +18,7 @@ const PAGE = new URL("../../../../../docs/mcp.md", import.meta.url);
 const START = "<!-- mcp-tools:start -->";
 const END = "<!-- mcp-tools:end -->";
 const REWRITE =
-	"UPDATE_MCP_DOCS=1 pnpm --filter @gateweave/guard-web exec vitest run --project unit src/server/mcp/docs.test.ts";
+	"UPDATE_MCP_DOCS=1 bun run --cwd apps/web vitest run --project unit src/server/mcp/docs.test.ts";
 
 /**
  * What each tool needs, by name. tools/list does not say, because the roles are decided in the

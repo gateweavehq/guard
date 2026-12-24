@@ -1,4 +1,4 @@
-# Copied to .dev.vars by `pnpm dev:setup`, which also fills in a random secret.
+# Copied to .dev.vars by `bun run dev:setup`, which also fills in a random secret.
 # The "Deploy to Cloudflare" button asks for every key set here, so the optional ones stay
 # commented out. Uncomment one to use it.
 
@@ -39,7 +39,7 @@ BETTER_AUTH_SECRET=
 
 # Optional: seals the tokens of Cloudflare accounts and GitHub repositories that workspaces connect,
 # which can't be connected without it. 32 random bytes, base64: openssl rand -base64 32.
-# `pnpm dev:setup` fills one in.
+# `bun run dev:setup` fills one in.
 # SECRETS_KEY=
 # When changing it, the key before, which then only opens what it sealed (docs/self-hosting.md).
 # SECRETS_KEY_PREVIOUS=

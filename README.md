@@ -21,13 +21,15 @@ MCP client and sign in. See [docs/self-hosting.md](docs/self-hosting.md).
 
 ## Getting started
 
-Requirements: Node.js 24 (22+ works) and pnpm 12.
+Requirements: [Node.js](https://nodejs.org) 24 (22+ works) and
+[Bun](https://bun.com/docs/installation) 1.5. Bun installs the packages and starts the scripts, which
+run on Node.
 
 ```sh
-pnpm install
-pnpm doctor      # checks your toolchain and setup, and explains how to fix anything missing
-pnpm dev:setup   # one-time: creates .dev.vars and migrates the local D1 database
-pnpm dev         # http://localhost:4760
+bun install
+bun run doctor      # checks your toolchain and setup, and explains how to fix anything missing
+bun run dev:setup   # one-time: creates .dev.vars and migrates the local D1 database
+bun run dev         # http://localhost:4760
 ```
 
 The app runs on http://localhost:4760, with Workers, D1 and Durable Objects local. To run Guard on
@@ -35,16 +37,16 @@ your own Cloudflare account instead, see [docs/self-hosting.md](docs/self-hostin
 
 ## Scripts
 
-| Command          | What it does                                             |
-| ---------------- | -------------------------------------------------------- |
-| `pnpm dev`       | Run the app locally with Workers, D1 and Durable Objects |
-| `pnpm doctor`    | Check the local toolchain and setup                      |
-| `pnpm check`     | Lint and format check (Biome)                            |
-| `pnpm format`    | Apply formatting and safe lint fixes                     |
-| `pnpm typecheck` | Type-check every package                                 |
-| `pnpm test`      | Run every test suite                                     |
-| `pnpm build`     | Production build                                         |
-| `pnpm verify`    | Everything CI runs: check, typecheck, test and build     |
+| Command             | What it does                                             |
+| ------------------- | -------------------------------------------------------- |
+| `bun run dev`       | Run the app locally with Workers, D1 and Durable Objects |
+| `bun run doctor`    | Check the local toolchain and setup                      |
+| `bun run check`     | Lint and format check (Biome)                            |
+| `bun run format`    | Apply formatting and safe lint fixes                     |
+| `bun run typecheck` | Type-check every package                                 |
+| `bun run test`      | Run every test suite                                     |
+| `bun run build`     | Production build                                         |
+| `bun run verify`    | Everything CI runs: check, typecheck, test and build     |
 
 To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as
 [SECURITY.md](SECURITY.md) describes.
