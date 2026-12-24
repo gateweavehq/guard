@@ -185,6 +185,14 @@ export class World {
 		return row?.tokens_outcome ?? null;
 	}
 
+	async lockfilesOutcome(connectionId: string) {
+		const row = await this.guard.db
+			.prepare("SELECT lockfiles_outcome FROM connection WHERE id = ?1")
+			.bind(connectionId)
+			.first<{ lockfiles_outcome: string | null }>();
+		return row?.lockfiles_outcome ?? null;
+	}
+
 	async dnssecOutcome(connectionId: string) {
 		const row = await this.guard.db
 			.prepare("SELECT dnssec_outcome FROM connection WHERE id = ?1")

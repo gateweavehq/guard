@@ -2,6 +2,14 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { expect, it } from "vitest";
+import { NO_EXPIRY_KIND, UNUSED_KIND } from "../connections/account-tokens";
+import {
+	DNSSEC_DS_LEFT_KIND,
+	DNSSEC_ERROR_KIND,
+	DNSSEC_OFF_KIND,
+	DNSSEC_PENDING_KIND,
+} from "../connections/dnssec";
+import { ERROR_KIND, SPIKE_KIND } from "../connections/traffic";
 import { createGuardServer, type GuardAccess } from "./tools";
 
 // docs/mcp.md is synced to docs.gateweave.com, so its tools table is written from the server's own
@@ -123,4 +131,26 @@ it("lists a tool in NEEDS only when the server registers it", async () => {
 it("fails for a tool with no entry in NEEDS", () => {
 	const unknown = { name: "new_tool", description: "Does a thing.", inputSchema: {} } as Listed;
 	expect(() => renderTable([unknown])).toThrow(/"new_tool" has no entry in NEEDS/);
+});
+
+// An assistant filters by what the hint names, so a kind the scans make and the hint leaves out is
+// one it never asks for.
+it("names every kind of finding Guard makes in list_findings' kind hint", async () => {
+	const tool = (await listTools()).find((one) => one.name === "list_findings");
+	if (!tool) throw new Error("expected list_findings");
+	const schema = tool.inputSchema as { properties?: Record<string, { description?: string }> };
+	const kind = schema.properties?.kind?.description;
+	for (const made of [
+		NO_EXPIRY_KIND,
+		UNUSED_KIND,
+		DNSSEC_OFF_KIND,
+		DNSSEC_PENDING_KIND,
+		DNSSEC_DS_LEFT_KIND,
+		DNSSEC_ERROR_KIND,
+		SPIKE_KIND,
+		ERROR_KIND,
+		"credential-incident",
+	]) {
+		expect(kind).toContain(made);
+	}
 });

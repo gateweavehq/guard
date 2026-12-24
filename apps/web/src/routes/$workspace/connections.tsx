@@ -48,6 +48,7 @@ const TEXT = {
 		count === 1 ? `${formatted} open finding` : `${formatted} open findings`,
 	outcome: {
 		ok: "The last scan went well.",
+		okUnchecked: "The last scan ran, but did not check everything:",
 		unauthorized:
 			"Needs attention: the token was refused. It may have been revoked or have expired.",
 		forbidden: "Needs attention: the token lacks a permission it needs.",
@@ -81,6 +82,15 @@ const TEXT = {
 		unauthorized: "API tokens: Cloudflare refused the token, so this check is off.",
 		other:
 			"API tokens: the list could not be read this time. Findings about them stay as they were until the next scan.",
+	},
+	lockfilesProblem: {
+		none: "Dependencies: no lockfile was found, so no package of this repository was checked.",
+		unsupported:
+			"Dependencies: this repository has a lockfile Guard does not read yet (such as yarn.lock or bun.lock), so its packages were not checked.",
+		unread:
+			"Dependencies: a lockfile was too large or could not be read, so its packages were not checked. Findings about it stay as they were.",
+		partial:
+			"Dependencies: GitHub listed only part of this repository's files, so some lockfiles may not have been checked.",
 	},
 	dnssecProblem: {
 		forbidden:
@@ -256,10 +266,20 @@ function ConnectionRow({
 					dnssecOutcome === "partial"
 				? TEXT.dnssecProblem[dnssecOutcome]
 				: TEXT.dnssecProblem.other;
+	const lockfilesOutcome = connection.lockfilesOutcome;
+	const lockfilesProblem =
+		lockfilesOutcome === "none" ||
+		lockfilesOutcome === "unsupported" ||
+		lockfilesOutcome === "unread" ||
+		lockfilesOutcome === "partial"
+			? TEXT.lockfilesProblem[lockfilesOutcome]
+			: null;
 	const outcomeText =
 		outcome === null
 			? TEXT.neverScanned
-			: ((TEXT.outcome as Record<string, string>)[outcome] ?? TEXT.outcome.invalid_response);
+			: outcome === "ok" && lockfilesProblem
+				? TEXT.outcome.okUnchecked
+				: ((TEXT.outcome as Record<string, string>)[outcome] ?? TEXT.outcome.invalid_response);
 
 	async function scanNow() {
 		setScanning(true);
@@ -342,6 +362,7 @@ function ConnectionRow({
 						{trafficProblem}
 					</p>
 				)}
+				{lockfilesProblem && <p className="font-medium">{lockfilesProblem}</p>}
 				{tokensProblem && <p className="text-muted-foreground">{tokensProblem}</p>}
 				{dnssecProblem && <p className="text-muted-foreground">{dnssecProblem}</p>}
 				<p className="text-muted-foreground">
