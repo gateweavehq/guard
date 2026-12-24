@@ -232,6 +232,14 @@ for (const file of new Set(lines(git("ls-files", "--", WORKFLOWS, DEPENDABOT))))
 	if (!kept.has(file)) git("rm", "--force", "--quiet", "--", file);
 }
 
+// A copy made between releases has changelog lines that the next release rewrites. The file is only
+// our record of releases, so a conflict there is not worth stopping for: the release's version wins.
+// Nothing else is taken this way, since a copy can have a reason to change any other file.
+const changelogConflict = lines(git("diff", "--name-only", "--diff-filter=U")).includes(
+	"CHANGELOG.md",
+);
+if (changelogConflict) git("checkout", incoming, "--", "CHANGELOG.md");
+
 // The button rewrites lines of wrangler.jsonc that sit beside lines our releases change, which
 // git calls a conflict though nothing really is one. Where the copy only rewrote lines, those go
 // onto the release's file.
@@ -288,6 +296,9 @@ git("commit", "--quiet", "-m", `chore: update Guard to ${target}`, "-m", `From $
 console.log(
 	[
 		`Updated from ${current} to ${target}, in one commit. Nothing has been pushed.`,
+		...(changelogConflict
+			? ["CHANGELOG.md conflicted, so it is now the release's. Yours is in HEAD~1."]
+			: []),
 		"",
 		"Read CHANGELOG.md and review the commit and deployment settings:",
 		"  git show --stat HEAD",
