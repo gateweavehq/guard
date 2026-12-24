@@ -99,7 +99,8 @@ Findings screens, and the schemas both agree on are in `apps/web/src/lib/connect
   a repository GitHub listed only in part. **A dismissed finding stays dismissed whatever a scan
   sees**, until an admin un-dismisses it, and so is kept up to date underneath. When a lockfile is
   gone and another in its folder has the same package and advisory, as after a change of package
-  manager, the new finding takes over the dismissal (`movedDismissals`). A scan that fails
+  manager, the new finding takes over the dismissal and the Track issue it was filed as
+  (`movedFrom`). A scan that fails
   changes no finding, and records its kind on the connection (`unauthorized`, `forbidden` and
   `not_found` mean it needs attention, and the page says what to fix; `rate_limited` and
   `unavailable` are tried again within the hour; `unreadable` means the stored token no longer
