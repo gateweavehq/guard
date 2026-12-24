@@ -75,7 +75,14 @@ export const test = base.extend({
 
 export { expect };
 
-/** A second, separate browser: its own storage, cookies and client address. */
-export function newBrowserContext(browser: Browser): Promise<BrowserContext> {
-	return localBrowserContext(browser, undefined, {});
+/**
+ * A second, separate browser: its own storage, cookies and client address. It takes the test's
+ * `baseURL`, because it lets through only that origin: with the default instead, a run on a port
+ * of its own (`GUARD_E2E_PORT`) refused every request the second browser made.
+ */
+export function newBrowserContext(
+	browser: Browser,
+	baseURL: string | undefined,
+): Promise<BrowserContext> {
+	return localBrowserContext(browser, baseURL, {});
 }

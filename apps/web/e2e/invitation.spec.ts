@@ -51,7 +51,7 @@ async function createInvitation(
 	return page.getByLabel("Invite link").inputValue();
 }
 
-test("someone joins by an invitation", async ({ page, browser }) => {
+test("someone joins by an invitation", async ({ page, browser, baseURL }) => {
 	const owner = person("owner");
 	const guest = person("guest");
 	const id = Math.random().toString(36).slice(2, 9);
@@ -62,7 +62,7 @@ test("someone joins by an invitation", async ({ page, browser }) => {
 	expect(invitation).toContain("/invite#");
 	const invitationId = decodeURIComponent(new URL(invitation).hash.slice(1));
 
-	const guestContext = await newBrowserContext(browser);
+	const guestContext = await newBrowserContext(browser, baseURL);
 	try {
 		const guestPage = await guestContext.newPage();
 		const requestUrls: string[] = [];
@@ -92,7 +92,11 @@ test("someone joins by an invitation", async ({ page, browser }) => {
 	}
 });
 
-test("parallel invitation handoffs stay with their own flow", async ({ page, browser }) => {
+test("parallel invitation handoffs stay with their own flow", async ({
+	page,
+	browser,
+	baseURL,
+}) => {
 	const owner = person("owner");
 	const firstGuest = person("first-guest");
 	const secondGuest = person("second-guest");
@@ -105,7 +109,7 @@ test("parallel invitation handoffs stay with their own flow", async ({ page, bro
 	await createWorkspace(page, second.name, second.slug);
 	const secondInvitation = await createInvitation(page, second.slug, secondGuest.email);
 
-	const guestContext = await newBrowserContext(browser);
+	const guestContext = await newBrowserContext(browser, baseURL);
 	try {
 		const firstPage = await guestContext.newPage();
 		await firstPage.goto(firstInvitation);
@@ -139,7 +143,7 @@ test("parallel invitation handoffs stay with their own flow", async ({ page, bro
 	}
 });
 
-test("a browser without storage shows the handoff warning", async ({ page, browser }) => {
+test("a browser without storage shows the handoff warning", async ({ page, browser, baseURL }) => {
 	const owner = person("owner");
 	const guest = person("guest");
 	const id = Math.random().toString(36).slice(2, 9);
@@ -148,7 +152,7 @@ test("a browser without storage shows the handoff warning", async ({ page, brows
 	await createWorkspace(page, workspace.name, workspace.slug);
 	const invitation = await createInvitation(page, workspace.slug, guest.email);
 
-	const guestContext = await newBrowserContext(browser);
+	const guestContext = await newBrowserContext(browser, baseURL);
 	try {
 		await guestContext.addInitScript(() => {
 			Object.defineProperty(window, "localStorage", {
@@ -170,6 +174,7 @@ test("a browser without storage shows the handoff warning", async ({ page, brows
 test("removing a replaced invitation fragment preserves history state", async ({
 	page,
 	browser,
+	baseURL,
 }) => {
 	const owner = person("owner");
 	const guest = person("guest");
@@ -179,7 +184,7 @@ test("removing a replaced invitation fragment preserves history state", async ({
 	await createWorkspace(page, workspace.name, workspace.slug);
 	const invitation = await createInvitation(page, workspace.slug, guest.email);
 
-	const guestContext = await newBrowserContext(browser);
+	const guestContext = await newBrowserContext(browser, baseURL);
 	try {
 		const guestPage = await guestContext.newPage();
 		await guestPage.goto(invitation);
