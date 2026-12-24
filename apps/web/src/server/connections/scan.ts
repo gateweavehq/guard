@@ -20,6 +20,7 @@ import {
 	dependencyFindings,
 	insightFindings,
 	type LockfilesOutcome,
+	movedDismissals,
 	type PresentFinding,
 } from "./findings";
 import { type ProtectionRead, readConnectionProtection, unstoredProtection } from "./protection";
@@ -136,6 +137,8 @@ interface Seen {
 	dnssecOutcome?: DnssecRead["outcome"];
 	/** How much of a repository's dependencies could be checked, for a GitHub connection. */
 	lockfilesOutcome?: LockfilesOutcome;
+	/** Every lockfile in the repository, for a GitHub connection. */
+	lockfiles?: string[];
 }
 
 /** Reads what the connection can see, and returns what is wrong there now. */
@@ -229,6 +232,11 @@ interface Known {
 	resolved_at: number | null;
 	raised_at: number;
 	subject: string;
+	source: PresentFinding["source"];
+	kind: string;
+	dismissed_at: number | null;
+	dismissed_by: string | null;
+	dismiss_reason: string | null;
 }
 
 /**
@@ -446,7 +454,7 @@ async function apply(
 ): Promise<ScanResult> {
 	const { results: known } = await db.$client
 		.prepare(
-			"SELECT id, fingerprint, resolved_at, raised_at, subject FROM finding WHERE connection_id = ?1 AND source <> 'credential-incident'",
+			"SELECT id, fingerprint, resolved_at, raised_at, subject, source, kind, dismissed_at, dismissed_by, dismiss_reason FROM finding WHERE connection_id = ?1 AND source <> 'credential-incident'",
 		)
 		.bind(connection.id)
 		.all<Known>();
@@ -460,7 +468,21 @@ async function apply(
 	const knownBy = new Map(known.map((row) => [row.fingerprint, row]));
 	const present = new Set(seen.findings.map((found) => found.fingerprint));
 	const before = new Set(known.map((row) => row.fingerprint));
-	const added = seen.findings.filter((found) => !before.has(found.fingerprint)).length;
+	const added = seen.findings.filter((found) => !before.has(found.fingerprint));
+	const dismissals = movedDismissals(
+		added,
+		known.flatMap(({ dismissed_at, dismissed_by, dismiss_reason, ...row }) =>
+			dismissed_at === null
+				? []
+				: {
+						...row,
+						dismissedAt: dismissed_at,
+						dismissedBy: dismissed_by,
+						dismissReason: dismiss_reason,
+					},
+		),
+		{ lockfiles: seen.lockfiles ?? [], partial: seen.partial },
+	);
 	// What this scan could not see is not gone: a lockfile it could not read, or part of a
 	// repository GitHub did not list.
 	const unseen = (row: Known) =>
@@ -475,16 +497,18 @@ async function apply(
 	const result: ScanResult = {
 		outcome: "ok",
 		found: seen.findings.length,
-		added,
+		added: added.length,
 		resolved: gone.length,
 	};
 	const upsert = db.$client.prepare(
 		`INSERT INTO finding (id, organization_id, connection_id, fingerprint, source, severity, kind,
-			subject, title, url, fixed_version, remediation, remediation_key, first_seen_at, last_seen_at, raised_at, notified_at)
+			subject, title, url, fixed_version, remediation, remediation_key, first_seen_at, last_seen_at, raised_at, notified_at,
+			dismissed_at, dismissed_by, dismiss_reason)
 		SELECT json_extract(value, '$.id'), ?1, ?2, json_extract(value, '$.fingerprint'),
 			json_extract(value, '$.source'), json_extract(value, '$.severity'), json_extract(value, '$.kind'),
 			json_extract(value, '$.subject'), json_extract(value, '$.title'), json_extract(value, '$.url'),
-			json_extract(value, '$.fixedVersion'), json_extract(value, '$.remediation'), json_extract(value, '$.remediationKey'), ?3, ?3, json_extract(value, '$.raisedAt'), ?5
+			json_extract(value, '$.fixedVersion'), json_extract(value, '$.remediation'), json_extract(value, '$.remediationKey'), ?3, ?3, json_extract(value, '$.raisedAt'), ?5,
+			json_extract(value, '$.dismissedAt'), json_extract(value, '$.dismissedBy'), json_extract(value, '$.dismissReason')
 		FROM json_each(?4) WHERE true
 		ON CONFLICT (organization_id, fingerprint) DO UPDATE SET
 			severity = excluded.severity, kind = excluded.kind, subject = excluded.subject,
@@ -509,6 +533,7 @@ async function apply(
 						return {
 							id: crypto.randomUUID(),
 							...found,
+							...dismissals.get(found.fingerprint),
 							raisedAt: raisedAtFor(
 								row && { raisedAt: row.raised_at, resolvedAt: row.resolved_at },
 								finished,

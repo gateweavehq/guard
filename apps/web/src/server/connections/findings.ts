@@ -8,6 +8,7 @@ import {
 	type RepositoryScan,
 	type Severity,
 } from "@gateweave/guard-scan";
+import { parseDependencySubject } from "../../lib/dependency-subject";
 import { insightTitle } from "./titles";
 
 /** A problem a scan saw, before it is matched with what Guard already knows. */
@@ -96,6 +97,8 @@ export interface RepositoryFindings {
 	 * in them stay as they are rather than close because nothing was seen.
 	 */
 	unjudged: string[];
+	/** Every lockfile in the repository, whether this scan could judge it or not. */
+	lockfiles: string[];
 	/** GitHub listed only part of the repository, so no finding can be called gone. */
 	partial: boolean;
 	/** How much of the repository's dependencies this scan could check, for the connections page. */
@@ -150,5 +153,60 @@ export async function dependencyFindings(scan: RepositoryScan): Promise<Reposito
 				: scan.lockfiles.length === 0
 					? "none"
 					: "ok";
-	return { findings: dedupe(found), unjudged, partial: scan.truncated, lockfilesOutcome };
+	return {
+		findings: dedupe(found),
+		unjudged,
+		lockfiles: [...scan.lockfiles.map(({ path }) => path), ...scan.tooLarge, ...scan.unsupported],
+		partial: scan.truncated,
+		lockfilesOutcome,
+	};
+}
+
+/** What an admin decided when dismissing a finding. */
+export interface Dismissal {
+	dismissedAt: number;
+	dismissedBy: string | null;
+	dismissReason: string | null;
+}
+
+const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
+
+/**
+ * The dismissals that new findings take over. A repository that changes its package manager gets
+ * another lockfile in the same folder, and so another fingerprint for the same problem: without
+ * this, what an admin had dismissed would be open again. Only a lockfile that is gone hands its
+ * dismissals on. While both are there, each is judged on its own.
+ */
+export function movedDismissals(
+	added: readonly Pick<PresentFinding, "fingerprint" | "source" | "kind" | "subject">[],
+	known: readonly (Dismissal & Pick<PresentFinding, "source" | "kind" | "subject">)[],
+	{ lockfiles, partial }: Pick<RepositoryFindings, "lockfiles" | "partial">,
+): Map<string, Dismissal> {
+	const moved = new Map<string, Dismissal>();
+	// A lockfile GitHub did not list may still be there.
+	if (partial) return moved;
+	const problem = (found: Pick<PresentFinding, "source" | "kind" | "subject">) => {
+		const subject = found.source === "dependency" ? parseDependencySubject(found.subject) : null;
+		return (
+			subject && {
+				lockfile: subject.lockfile,
+				key: JSON.stringify([folderOf(subject.lockfile), subject.package, found.kind]),
+			}
+		);
+	};
+	const present = new Set(lockfiles);
+	const dismissals = new Map<string, Dismissal>();
+	for (const row of known) {
+		const at = problem(row);
+		if (!at || present.has(at.lockfile)) continue;
+		const other = dismissals.get(at.key);
+		if (other && other.dismissedAt >= row.dismissedAt) continue;
+		const { dismissedAt, dismissedBy, dismissReason } = row;
+		dismissals.set(at.key, { dismissedAt, dismissedBy, dismissReason });
+	}
+	for (const found of added) {
+		const dismissal = dismissals.get(problem(found)?.key ?? "");
+		if (dismissal) moved.set(found.fingerprint, dismissal);
+	}
+	return moved;
 }
