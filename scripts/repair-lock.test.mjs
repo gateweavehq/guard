@@ -13,11 +13,11 @@ const exec = promisify(execFile);
 const SCRIPT = fileURLToPath(new URL("./repair-lock.mjs", import.meta.url));
 
 // A registry with `tool`, whose Linux binary needs glibc, and `other`, which nothing changes.
-const PACKAGES = {
-	tool: (version) => ({ optionalDependencies: { "tool-linux-x64": version } }),
-	"tool-linux-x64": () => ({ os: ["linux"], cpu: ["x64"], libc: ["glibc"] }),
-	other: () => ({}),
-};
+const PACKAGES = new Map([
+	["tool", (version) => ({ optionalDependencies: { "tool-linux-x64": version } })],
+	["tool-linux-x64", () => ({ os: ["linux"], cpu: ["x64"], libc: ["glibc"] })],
+	["other", () => ({})],
+]);
 let server;
 let env;
 let root;
@@ -27,12 +27,13 @@ let clone;
 before(async () => {
 	server = createServer((request, response) => {
 		const name = request.url.slice(1);
-		if (!PACKAGES[name]) return response.writeHead(404).end();
+		const details = PACKAGES.get(name);
+		if (!details) return response.writeHead(404).end();
 		const versions = {};
 		for (const version of ["1.0.0", "1.0.1"]) {
 			const integrity = `sha512-${Buffer.alloc(64, `${name}${version}`).toString("base64")}`;
 			const dist = { tarball: `${env.BUN_CONFIG_REGISTRY}/${name}-${version}.tgz`, integrity };
-			versions[version] = { name, version, dist, ...PACKAGES[name](version) };
+			versions[version] = { name, version, dist, ...details(version) };
 		}
 		response.writeHead(200, { "content-type": "application/json" });
 		response.end(JSON.stringify({ name, versions, "dist-tags": { latest: "1.0.1" } }));
@@ -144,10 +145,17 @@ test("says what to do when main has moved on in the same place", async () => {
 	assert.equal((await git(clone, "status", "--porcelain")).stdout, "");
 });
 
-test("refuses a pull request that changes other files", async () => {
+test("refuses a pull request that changes other files or adds a package", async () => {
 	await writeFile(join(origin, "script.mjs"), "");
+	await mkdir(join(origin, "new"));
+	await writeFile(join(origin, "new/package.json"), "{}");
 	await propose(damaged());
-	await assert.rejects(repair("1"), { code: 1, stderr: /changes other files too: script\.mjs/ });
+	await assert.rejects(repair("1"), {
+		code: 1,
+		stderr:
+			/does more than change package\.json files and bun\.lock: new\/package\.json, script\.mjs/,
+	});
+	assert.equal((await git(clone, "status", "--porcelain")).stdout, "");
 });
 
 test("does not touch a checkout with changes, or one that is not at main", async () => {
