@@ -324,6 +324,10 @@ describe("a server that has an owner", () => {
 		it("shows the sign-in page where to ask for access", async () => {
 			const page = await (await guard.fetch(`${origin}/login`)).text();
 			expect(page).toContain("Ask for access");
+			// Members are told first that a closed server is still theirs, and invitations are named.
+			expect(page).toContain("Members can sign in without a new invitation.");
+			expect(page).toContain("Have an invitation? ");
+			expect(page).not.toContain("New to Gateweave Guard?");
 			expect(page).toContain('href="https://gateweave.example/waitlist"');
 		});
 
@@ -352,6 +356,8 @@ describe("a server that has an owner", () => {
 			await setSignUp(guard, owner, "open");
 			const page = await (await guard.fetch(`${origin}/login`)).text();
 			expect(page).not.toContain("Ask for access");
+			expect(page).not.toContain("Members can sign in without a new invitation.");
+			expect(page).toContain("New to Gateweave Guard? ");
 			await setSignUp(guard, owner, "closed");
 		});
 
@@ -665,7 +671,7 @@ describe("the first account on a server", () => {
 
 	it("is not offered a way to ask for access at an address that is not https", async () => {
 		const page = await (await guard.fetch(`${origin}/login`)).text();
-		expect(page).toContain("takes new accounts by invitation");
+		expect(page).toContain("New accounts are by invitation only.");
 		expect(page).not.toContain("Ask for access");
 		expect(page).not.toContain("insecure.example");
 	});

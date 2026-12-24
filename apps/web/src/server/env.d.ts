@@ -13,7 +13,7 @@ declare namespace Cloudflare {
 		OIDC_ISSUER?: string;
 		OIDC_CLIENT_ID?: string;
 		OIDC_CLIENT_SECRET?: string;
-		/** What the sign-in button calls it, as in "Continue with Gateweave". */
+		/** What the sign-in button calls it, as in "Continue with Gateweave ID". */
 		OIDC_PROVIDER_NAME?: string;
 		/**
 		 * Who email comes from, such as `Gateweave Guard <guard@example.com>`. The domain must be
