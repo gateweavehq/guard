@@ -16,7 +16,12 @@ import { reportAfterChange } from "../track/report";
 import { readConnectionTokens, type TokensRead } from "./account-tokens";
 import { CLOUDFLARE_SCAN_WAIT, cloudflareScanFirst } from "./cloudflare-scan";
 import { type DnssecRead, readConnectionDnssec } from "./dnssec";
-import { dependencyFindings, insightFindings, type PresentFinding } from "./findings";
+import {
+	dependencyFindings,
+	insightFindings,
+	type LockfilesOutcome,
+	type PresentFinding,
+} from "./findings";
 import { type ProtectionRead, readConnectionProtection, unstoredProtection } from "./protection";
 import { tokenPlace } from "./tokens";
 import { readConnectionTraffic, type TrafficRead, unstored } from "./traffic";
@@ -129,6 +134,8 @@ interface Seen {
 	tokensOutcome?: TokensRead["outcome"] | null;
 	/** How reading its zones' DNSSEC went, for a Cloudflare connection. */
 	dnssecOutcome?: DnssecRead["outcome"];
+	/** How much of a repository's dependencies could be checked, for a GitHub connection. */
+	lockfilesOutcome?: LockfilesOutcome;
 }
 
 /** Reads what the connection can see, and returns what is wrong there now. */
@@ -520,7 +527,7 @@ async function apply(
 			.prepare(
 				`UPDATE connection SET last_scan_at = ?1, last_scan_outcome = 'ok', next_scan_at = ?2,
 					scan_started_at = NULL, traffic_outcome = ?3, tokens_outcome = ?4,
-					dnssec_outcome = ?5 WHERE id = ?6`,
+					dnssec_outcome = ?5, lockfiles_outcome = ?7 WHERE id = ?6`,
 			)
 			.bind(
 				finished,
@@ -533,6 +540,7 @@ async function apply(
 				seen.tokensOutcome ?? null,
 				seen.dnssecOutcome ?? null,
 				connection.id,
+				seen.lockfilesOutcome ?? null,
 			),
 		...insertScan(db, connection.id, startedAt, result),
 	]);
