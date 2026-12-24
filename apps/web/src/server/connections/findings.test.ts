@@ -1,6 +1,6 @@
 import type { Insight, RepositoryScan } from "@gateweave/guard-scan";
 import { describe, expect, it } from "vitest";
-import { dependencyFindings, highestFix, insightFindings } from "./findings";
+import { dependencyFindings, highestFix, insightFindings, movedDismissals } from "./findings";
 
 const ACCOUNT = "023e105f4ecef8ad9ca31a8372d0c353";
 
@@ -101,7 +101,7 @@ describe("dependencyFindings", () => {
 		expect(await outcome([])).toBe("none");
 		expect(await outcome([], { unsupported: ["yarn.lock"] })).toBe("unsupported");
 		// A lockfile Guard reads does not hide one it cannot read.
-		expect(await outcome([read], { unsupported: ["web/bun.lock"] })).toBe("unsupported");
+		expect(await outcome([read], { unsupported: ["web/bun.lockb"] })).toBe("unsupported");
 		expect(await outcome([read], { tooLarge: ["huge/pnpm-lock.yaml"] })).toBe("unread");
 		expect(
 			await outcome([{ path: "old/package-lock.json", format: "npm", unreadable: "version 1" }]),
@@ -192,5 +192,91 @@ describe("dependencyFindings", () => {
 		expect((await at("4.17.19")).findings[0]?.fingerprint).toBe(
 			(await at("4.17.20")).findings[0]?.fingerprint,
 		);
+	});
+});
+
+describe("movedDismissals", () => {
+	const found = (subject: string, kind = "GHSA-x") => ({
+		fingerprint: `${subject}/${kind}`,
+		source: "dependency" as const,
+		kind,
+		subject,
+	});
+	const dismissed = (subject: string, dismissedAt = 1, dismissReason = "Not reachable") => ({
+		...found(subject),
+		dismissedAt,
+		dismissedBy: "ada",
+		dismissReason,
+	});
+	const old = dismissed("@a/b@1.0.0 in web/pnpm-lock.yaml");
+	const now = { lockfiles: ["web/bun.lock"], partial: false };
+	const reasons = (...args: Parameters<typeof movedDismissals>) =>
+		[...movedDismissals(...args)].map(([to, { dismissReason }]) => [to, dismissReason]);
+
+	it("hands a dismissal on to the lockfile that replaced the old one, whatever the version", () => {
+		const next = found("@a/b@1.0.1, 2.0.0 in web/bun.lock");
+		expect(movedDismissals([next], [old], now)).toEqual(
+			new Map([
+				[next.fingerprint, { dismissedAt: 1, dismissedBy: "ada", dismissReason: "Not reachable" }],
+			]),
+		);
+	});
+
+	it("does not when it is another package, advisory or folder", () => {
+		for (const next of [
+			found("@a/c@1.0.0 in web/bun.lock"),
+			found("@a/b@1.0.0 in web/bun.lock", "GHSA-y"),
+			found("@a/b@1.0.0 in bun.lock"),
+			found("@a/b@1.0.0 in web/app/bun.lock"),
+		]) {
+			expect(reasons([next], [old], now), next.fingerprint).toEqual([]);
+		}
+	});
+
+	it("does not while the old lockfile is there, or may be", () => {
+		const next = found("@a/b@1.0.0 in web/bun.lock");
+		const both = ["web/bun.lock", "web/pnpm-lock.yaml"];
+		expect(reasons([next], [old], { lockfiles: both, partial: false })).toEqual([]);
+		expect(reasons([next], [old], { ...now, partial: true })).toEqual([]);
+	});
+
+	it("takes the latest of several", () => {
+		const next = found("@a/b@1.0.0 in web/bun.lock");
+		const later = dismissed("@a/b@1.0.0 in web/package-lock.json", 2, "Later");
+		for (const known of [
+			[old, later],
+			[later, old],
+		]) {
+			expect(reasons([next], known, now)).toEqual([[next.fingerprint, "Later"]]);
+		}
+	});
+
+	it("leaves findings that are not about a dependency alone", () => {
+		const zone = { ...dismissed("a in b"), source: "cloudflare" as const };
+		expect(reasons([{ ...found("a in b"), source: "cloudflare" }], [zone], now)).toEqual([]);
+	});
+});
+
+describe("the lockfiles of a repository", () => {
+	it("lists those a scan could not judge as well", async () => {
+		const seen = await dependencyFindings({
+			repository: {
+				id: 42,
+				owner: "a",
+				name: "b",
+				defaultBranch: "main",
+				private: true,
+				archived: false,
+			},
+			commit: "c".repeat(40),
+			lockfiles: [
+				{ path: "bun.lock", format: "bun", packages: 0, vulnerable: [] },
+				{ path: "a/bun.lock", format: "bun", unreadable: "damaged" },
+			],
+			tooLarge: ["b/bun.lock"],
+			unsupported: ["yarn.lock"],
+			truncated: false,
+		});
+		expect(seen.lockfiles).toEqual(["bun.lock", "a/bun.lock", "b/bun.lock", "yarn.lock"]);
 	});
 });

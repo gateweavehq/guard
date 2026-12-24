@@ -32,7 +32,7 @@ export interface RepositoryScan {
 	readonly lockfiles: readonly LockfileScan[];
 	/** Lockfiles skipped for their size. */
 	readonly tooLarge: readonly string[];
-	/** Lockfiles of package managers Guard does not read, such as `yarn.lock`. */
+	/** Lockfiles Guard does not read, such as `yarn.lock`. */
 	readonly unsupported: readonly string[];
 	/** GitHub listed only part of the repository's files. */
 	readonly truncated: boolean;

@@ -84,9 +84,9 @@ const TEXT = {
 			"API tokens: the list could not be read this time. Findings about them stay as they were until the next scan.",
 	},
 	lockfilesProblem: {
-		none: "Dependencies: no lockfile was found, so no package of this repository was checked.",
+		none: "Dependencies: no lockfile was found, so no package of this repository was checked. Guard reads package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml and bun.lock.",
 		unsupported:
-			"Dependencies: this repository has a lockfile Guard does not read yet (such as yarn.lock or bun.lock), so its packages were not checked.",
+			"Dependencies: this repository has a lockfile Guard does not read yet (such as yarn.lock or bun.lockb), so its packages were not checked. Guard reads package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml and bun.lock.",
 		unread:
 			"Dependencies: a lockfile was too large or could not be read, so its packages were not checked. Findings about it stay as they were.",
 		partial:
