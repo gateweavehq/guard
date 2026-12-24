@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { TrackActionInput } from "../src/lib/track-schemas";
 import { sealToken, startWorld, type World } from "./connections-world";
-import { ACCOUNT_ID, npmLock } from "./upstreams";
+import { ACCOUNT_ID, bunLock, npmLock } from "./upstreams";
 
 // Filing a finding in Gateweave Track, and asking Agents for a fix through it, through the
 // built Worker, with a stand-in Track MCP server (`fake-track.ts`).
@@ -568,6 +568,77 @@ describe("filing a finding in Track", () => {
 		expect(real.status).toBe(404);
 		expect(real.body).toEqual(missing.body);
 		expect(world.upstream.track.calls).toHaveLength(calls);
+	});
+});
+
+describe("a filed finding whose lockfile is replaced", () => {
+	it("keeps its one issue, and what was asked of Agents", async () => {
+		const world = await startWorld();
+		try {
+			const installed = { lodash: "4.17.20", minimist: "1.2.0", qs: "6.5.0", ini: "1.3.5" };
+			const repository = world.upstream.addRepository("acme/shop", GH_TOKEN, 42, {
+				"package-lock.json": npmLock(installed),
+			});
+			for (const [id, packageName] of [
+				["GHSA-lodash", "lodash"],
+				["GHSA-minimist", "minimist"],
+				["GHSA-qs", "qs"],
+				["GHSA-ini", "ini"],
+			] as const) {
+				world.upstream.addAdvisory({
+					id,
+					packageName,
+					severity: "HIGH",
+					summary: `Prototype pollution in ${packageName}`,
+					fixed: "9.9.9",
+				});
+			}
+			const { connection } = await world.connectGithub("acme/shop", GH_TOKEN);
+			world.upstream.track.addWorkspace("acme", KEY, [{ key: "DEMO", name: "Guard" }], ["agent"]);
+			await world.changeTrack(world.owner, form({ fixLabel: "agent" }));
+			const before = await findingOf(world, "GHSA-lodash");
+			await world.changeFinding(world.owner, { action: "ask-fix", id: before.id });
+			// Someone is calling Track for this one while the scan runs: their claim is not copied.
+			await world.guard.db
+				.prepare(
+					"UPDATE finding SET track_state = 'filing', track_filed_at = ?1 WHERE kind = 'GHSA-qs'",
+				)
+				.bind(Date.now())
+				.run();
+			// This one waits in Track for a person, as an agent's proposal does.
+			await world.guard.db
+				.prepare(
+					"UPDATE finding SET track_state = 'proposed', track_filed_at = ?1 WHERE kind = 'GHSA-ini'",
+				)
+				.bind(Date.now())
+				.run();
+			const link = await world.findingTrack(before.id);
+
+			delete repository.lockfiles["package-lock.json"];
+			repository.lockfiles["bun.lock"] = bunLock(installed);
+			await world.scanDue([connection.id]);
+
+			const after = await findingOf(world, "GHSA-lodash");
+			expect(after.id).not.toBe(before.id);
+			expect(await world.findingTrack(after.id)).toEqual(link);
+			for (const action of ["file", "ask-fix"] as const) {
+				const again = await world.changeFinding(world.owner, { action, id: after.id });
+				expect(again.body.track).toMatchObject({ key: "DEMO-1", fixRequested: true });
+			}
+			expect(created(world)).toHaveLength(1);
+			expect(updated(world)).toHaveLength(0);
+			expect((await findingOf(world, "GHSA-ini")).track).toMatchObject({ state: "proposed" });
+
+			// What was never filed is filed as always.
+			for (const kind of ["GHSA-minimist", "GHSA-qs"]) {
+				const other = await findingOf(world, kind);
+				expect(other.track).toBeNull();
+				await world.changeFinding(world.owner, { action: "file", id: other.id });
+			}
+			expect(created(world)).toHaveLength(3);
+		} finally {
+			await world.dispose();
+		}
 	});
 });
 
