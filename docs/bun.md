@@ -28,8 +28,8 @@ A command for one package names its folder: `bun run --cwd apps/web test`.
   choose the right Linux binary. Dependabot's updates drop those fields. When that test fails on
   one, start a branch from the latest `main` and run `bun run repair:lock <number>` with the pull
   request's number. It takes over the changes to `package.json` files, makes the lock again from
-  `main`'s, and stops if a version or hash differs from the pull request's. Open the result as a pull
-  request of its own and close Dependabot's.
+  `main`'s, and stops at a version or hash that neither the pull request nor `main` has. Open the
+  result as a pull request of its own and close Dependabot's.
 
 `bun run audit:dependencies` reads what the npm registry reports for `bun.lock`. A critical finding
 always fails. So does a high one: Bun's report leaves out the paths that an exception in
