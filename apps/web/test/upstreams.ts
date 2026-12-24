@@ -183,6 +183,14 @@ export function npmLock(packages: Record<string, string>): string {
 	});
 }
 
+/** A Bun lockfile that installs these packages, with the trailing commas Bun writes. */
+export function bunLock(packages: Record<string, string>): string {
+	const entries = Object.entries(packages).map(
+		([name, version]) => `    "${name}": ["${name}@${version}", "", {}, "sha512-a=="],\n`,
+	);
+	return `{\n  "lockfileVersion": 3,\n  "packages": {\n${entries.join("\n")}  }\n}\n`;
+}
+
 const blobSha = (path: string) => Buffer.from(path).toString("hex").padEnd(40, "0").slice(0, 40);
 
 export function startUpstreams() {

@@ -105,7 +105,7 @@ export interface RepositoryFindings {
 /**
  * `ok`: every lockfile was read. `partial`: GitHub listed only part of the files. `unread`: a
  * lockfile was too large or could not be parsed. `unsupported`: a lockfile Guard does not read,
- * such as `yarn.lock` or `bun.lock`. `none`: no lockfile at all. The first that applies wins.
+ * such as `yarn.lock` or `bun.lockb`. `none`: no lockfile at all. The first that applies wins.
  */
 export type LockfilesOutcome = "ok" | "partial" | "unread" | "unsupported" | "none";
 

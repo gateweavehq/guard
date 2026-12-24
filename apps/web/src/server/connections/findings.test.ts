@@ -101,7 +101,7 @@ describe("dependencyFindings", () => {
 		expect(await outcome([])).toBe("none");
 		expect(await outcome([], { unsupported: ["yarn.lock"] })).toBe("unsupported");
 		// A lockfile Guard reads does not hide one it cannot read.
-		expect(await outcome([read], { unsupported: ["web/bun.lock"] })).toBe("unsupported");
+		expect(await outcome([read], { unsupported: ["web/bun.lockb"] })).toBe("unsupported");
 		expect(await outcome([read], { tooLarge: ["huge/pnpm-lock.yaml"] })).toBe("unread");
 		expect(
 			await outcome([{ path: "old/package-lock.json", format: "npm", unreadable: "version 1" }]),
