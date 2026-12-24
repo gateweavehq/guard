@@ -18,11 +18,11 @@ git switch -c feat/short-description   # or fix/, docs/, chore/, refactor/, test
 ## 2. Verify
 
 ```sh
-pnpm verify   # check, typecheck, test, build; CI also runs audit:dependencies and e2e
+bun run verify   # check, typecheck, test, build; CI also runs audit:dependencies and e2e
 ```
 
-Fix what fails. Don't skip or weaken tests. `pnpm format` fixes most lint and format findings.
-For a page you changed, run the browser tests (`pnpm --filter @gateweave/guard-web test:e2e`) and
+Fix what fails. Don't skip or weaken tests. `bun run format` fixes most lint and format findings.
+For a page you changed, run the browser tests (`bun run --cwd apps/web test:e2e`) and
 look at it in a browser (`run-locally`).
 
 ## 3. Commit
@@ -32,11 +32,11 @@ look at it in a browser (`run-locally`).
 - Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `perf`. Scopes are area names:
   `web`, `auth`, `deps`.
 - The body says why the change is needed and anything a reviewer could not tell from the diff.
-- Commit the generated files that belong to the change (migrations, `pnpm-lock.yaml`). Never
+- Commit the generated files that belong to the change (migrations, `bun.lock`). Never
   commit `.dev.vars`.
 - No AI attribution anywhere: no `Co-authored-by` trailer naming an AI, no "Generated with" line,
   no session link.
-- Each commit should pass on its own. In particular, keep `package.json` and `pnpm-lock.yaml` in
+- Each commit should pass on its own. In particular, keep `package.json` and `bun.lock` in
   the same commit.
 
 ## 4. Push and open the pull request

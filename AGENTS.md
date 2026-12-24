@@ -33,7 +33,7 @@ fails").
 | `apps/web`        | The Worker: TanStack Start UI, Better Auth, rate limiting, email, D1      |
 | `packages/scan`   | What scans read: Security Insights, zone traffic, GitHub, lockfiles, OSV  |
 | `docs/`           | Architecture and self-hosting                                             |
-| `scripts/`        | Repository tooling (`doctor`, `update-copy` and its tests)                |
+| `scripts/`        | Repository tooling (`doctor`, `update-copy`) and its tests                |
 | `.claude/skills/` | Step-by-step playbooks for recurring tasks (plain Markdown, any agent)    |
 | `wrangler.jsonc`  | The Worker's config, at the root because the Deploy button reads it there |
 
@@ -46,32 +46,33 @@ another package only when code stands on its own the same way, not before.
 
 Wrangler commands that use the build output (`deploy`, `versions upload`, `preview`) must run
 from the repository root, where the build leaves its pointer next to `wrangler.jsonc`. Use
-`pnpm wrangler …`, which does that.
+`bun run wrangler …`, which does that.
 
 ## Commands
 
-Requirements: Node.js 24 (see `.node-version`; 22+ works) and pnpm 12. Run from the repository
-root unless noted.
+Requirements: Node.js 24 (see `.node-version`; 22+ works) and Bun 1.5. Bun installs packages and runs
+scripts, and the scripts run on Node: see [docs/bun.md](docs/bun.md). Always write `bun run`, since
+`bun build` and `bun test` are commands of Bun's own. Run from the repository root unless noted.
 
-| Command           | Purpose                                                                      |
-| ----------------- | ---------------------------------------------------------------------------- |
-| `pnpm install`    | Install dependencies                                                         |
-| `pnpm doctor`     | Check the local toolchain and setup, with fixes for anything missing         |
-| `pnpm dev:setup`  | One-time: create `.dev.vars` and migrate the local D1 database               |
-| `pnpm dev`        | Run the app on http://localhost:4760 (Workers, D1 and Durable Objects local) |
-| `pnpm check`      | Biome lint and format check (`pnpm format` fixes most findings)              |
-| `pnpm typecheck`  | Type-check every package (regenerates Wrangler and route types first)        |
-| `pnpm test`       | Run every test suite                                                         |
-| `pnpm build`      | Production build                                                             |
-| `pnpm verify`     | Check, typecheck, test, build. CI also runs `audit:dependencies` and e2e     |
-| `pnpm run deploy` | Build, apply D1 migrations, deploy                                           |
-| `pnpm wrangler`   | The pinned Wrangler, run from the repository root                            |
+| Command             | Purpose                                                                      |
+| ------------------- | ---------------------------------------------------------------------------- |
+| `bun install`       | Install dependencies                                                         |
+| `bun run doctor`    | Check the local toolchain and setup, with fixes for anything missing         |
+| `bun run dev:setup` | One-time: create `.dev.vars` and migrate the local D1 database               |
+| `bun run dev`       | Run the app on http://localhost:4760 (Workers, D1 and Durable Objects local) |
+| `bun run check`     | Biome lint and format check (`bun run format` fixes most findings)           |
+| `bun run typecheck` | Type-check every package (regenerates Wrangler and route types first)        |
+| `bun run test`      | Run every test suite                                                         |
+| `bun run build`     | Production build                                                             |
+| `bun run verify`    | Check, typecheck, test, build. CI also runs `audit:dependencies` and e2e     |
+| `bun run deploy`    | Build, apply D1 migrations, deploy                                           |
+| `bun run wrangler`  | The pinned Wrangler, run from the repository root                            |
 
 Gateweave's products use the 47xx ports locally: Guard is 476x (dev 4760, preview 4761). Never
 pick a port in the 3000s.
 
-Scope a command to one package with `pnpm --filter <name> <script>`, for example
-`pnpm --filter @gateweave/guard-web test`. Run `pnpm verify` before you consider a change done.
+Scope a command to one package with `bun run --cwd <folder> <script>`, for example
+`bun run --cwd apps/web test`. Run `bun run verify` before you consider a change done.
 
 Gateweave Cloud's environments are in `wrangler.jsonc`: `staging` (a separate Worker at
 `guard-staging.gateweave.com`) and `cloud` (`guard.gateweave.com`, which a release deploys with
@@ -136,7 +137,7 @@ These are load-bearing. Breaking one breaks users' data or security, usually sil
 ## Code style
 
 - TypeScript is strict, with `noUncheckedIndexedAccess`. Avoid `any` and non-null assertions.
-- Biome formats: tabs, 100 columns, double quotes. Don't hand-format; run `pnpm format`.
+- Biome formats: tabs, 100 columns, double quotes. Don't hand-format; run `bun run format`.
 - Validate untrusted input at the boundary with zod. Inside, trust the types.
 - Prefer `#private` fields, named exports and small modules. Default exports only where a
   framework requires them.
@@ -146,11 +147,12 @@ These are load-bearing. Breaking one breaks users' data or security, usually sil
   screen can be translated later without an i18n library and without hunting for its words. New
   screens do this; the ones that came from Mail still have theirs inline.
 - Generated files are not edited by hand: `routeTree.gen.ts`, `worker-configuration.d.ts`,
-  `apps/web/src/server/db/auth-schema.ts` (`pnpm --filter @gateweave/guard-web auth:schema`), and
+  `apps/web/src/server/db/auth-schema.ts` (`bun run --cwd apps/web auth:schema`), and
   everything under `apps/web/migrations/` except custom migrations
   (`drizzle-kit generate --custom`, such as `0001_owner_triggers.sql`).
-- Dependencies are pinned to exact versions. Shared ones go in the `catalog:` of
-  `pnpm-workspace.yaml`. `drizzle-orm` stays on 0.45 while 1.0 is a release candidate.
+- Dependencies are pinned to exact versions. Shared ones go in `workspaces.catalog`
+  of the root `package.json`, and a new version must be 14 days old
+  ([docs/bun.md](docs/bun.md#changing-dependencies)). `drizzle-orm` stays on 0.45 while 1.0 is a release candidate.
   Moving later is its own change: Wrangler reads 1.0's folder per migration through
   `migrations_pattern`, but the names each D1 has recorded and the tests' migration loader would
   have to follow.
@@ -179,8 +181,8 @@ the cost.
   scans (`test/upstreams.ts`, `test/connections-world.ts`); the hourly scan is run with
   `runScheduled(isolate, "0 * * * *")`.
 - `apps/web/e2e` holds the browser tests (Playwright, against the production build, on port 4762;
-  `GUARD_E2E_PORT` moves it). Run them with `pnpm --filter @gateweave/guard-web test:e2e`. They are
-  not part of `pnpm verify`. Also check a page you changed in a browser (`run-locally`).
+  `GUARD_E2E_PORT` moves it). Run them with `bun run --cwd apps/web test:e2e`. They are
+  not part of `bun run verify`. Also check a page you changed in a browser (`run-locally`).
 - Every bug fix gets a test that fails without the fix. Never weaken or skip a test to make a
   change pass.
 

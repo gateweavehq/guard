@@ -90,7 +90,7 @@ describe("the secrets Cloud's production must have before a release", () => {
 		const words = refusal(["SECRETS_KEY"], guard.environment, guard.worker);
 		expect(words).toContain('the Worker "gateweave-guard" (the "cloud" environment)');
 		expect(words).toContain("  - SECRETS_KEY");
-		expect(words).toContain("pnpm wrangler secret put <NAME> --env cloud");
+		expect(words).toContain("bun run wrangler secret put <NAME> --env cloud");
 		expect(words).toContain("Nothing was migrated or deployed");
 	});
 });

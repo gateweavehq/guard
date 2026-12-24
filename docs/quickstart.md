@@ -17,7 +17,8 @@ This is the shortest path: no custom domain, no sign-in provider and no email. T
 - A Cloudflare account on the Workers Paid plan. The Free plan gives a request too little CPU for a
   password sign-in; [self-hosting.md](self-hosting.md) has the details.
 - [Git](https://git-scm.com/downloads).
-- [Node.js](https://nodejs.org) 24, the version in `.node-version`, and [pnpm](https://pnpm.io/installation) 12.
+- [Node.js](https://nodejs.org) 24, the version in `.node-version`, and [Bun](https://bun.com/docs/installation) 1.5.
+  Both are needed: Bun installs the packages, and Wrangler runs on Node.
 - A browser, for signing in to Cloudflare and for Guard itself.
 
 ## Steps
@@ -42,43 +43,26 @@ This is the shortest path: no custom domain, no sign-in provider and no email. T
 2. Install the dependencies.
 
    ```sh
-   pnpm install
+   bun install
    ```
 
    <details>
    <summary>Expected output</summary>
 
    ```text
-   Scope: all … workspace projects
-   ✓ Lockfile passes supply-chain policies (verified … ago)
-   Lockfile is up to date, resolution step is skipped
-   Packages are hard linked from the content-addressable store to the virtual store.
-     Content-addressable store is at: …
-     Virtual store is at:             node_modules/.pnpm
-   Downloading @cloudflare/workerd-…: 0.00 B/… MB
-   ...
-   Progress: resolved …, reused 0, downloaded …, added …
-   ...
-   Packages: +…
-   ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-   Progress: resolved …, reused 0, downloaded …, added …, done
-   .../esbuild@…/node_modules/esbuild postinstall$ node install.js
-   .../node_modules/workerd postinstall$ node install.js
-   ...
-   .../node_modules/workerd postinstall: Done
+   bun install v1.5.0 (…)
+
+   $ node scripts/secret-scan/install-hook.mjs
    ...
 
-   devDependencies:
-   + @biomejs/biome …
-   + typescript …
+   + @biomejs/biome@…
+   + typescript@…
 
-   Done in …s using pnpm v…
+   … packages installed […s]
    ```
 
-   With an empty package cache, as in the timed run, pnpm downloads every package, so you see the
-   lockfile lines, the `Downloading` and `Progress` lines and the `postinstall` lines. With a full
-   cache, most of them are not there. The counts, the versions, the paths and the time differ from
-   release to release and from machine to machine. The timed run took about 17 seconds.
+   The counts, the versions and the time differ from release to release and from machine to machine.
+   With an empty package cache, Bun downloads every package first, which takes longer.
 
    </details>
 
@@ -86,7 +70,7 @@ This is the shortest path: no custom domain, no sign-in provider and no email. T
    its request there.
 
    ```sh
-   pnpm wrangler login
+   bun run wrangler login
    ```
 
    <details>
@@ -107,7 +91,7 @@ This is the shortest path: no custom domain, no sign-in provider and no email. T
 
 4. Choose names for a fresh deployment, then deploy. If your Cloudflare login can reach more than
    one account, first run
-   `pnpm wrangler whoami` to see them with their ids, then set `CLOUDFLARE_ACCOUNT_ID` to the one to
+   `bun run wrangler whoami` to see them with their ids, then set `CLOUDFLARE_ACCOUNT_ID` to the one to
    deploy to: `export CLOUDFLARE_ACCOUNT_ID=<id>` in a POSIX shell, `$env:CLOUDFLARE_ACCOUNT_ID="<id>"`
    in PowerShell. The deploy runs some Wrangler commands with their output captured, and there
    Wrangler cannot ask which account to use, so it stops.
@@ -123,7 +107,7 @@ This is the shortest path: no custom domain, no sign-in provider and no email. T
    Guard you already run, see [Updating](self-hosting.md#updating).
 
    ```sh
-   pnpm run deploy
+   bun run deploy
    ```
 
    With fresh names, the deploy builds Guard, creates the database and the Durable
@@ -138,7 +122,7 @@ This is the shortest path: no custom domain, no sign-in provider and no email. T
    <summary>Expected output</summary>
 
    ```text
-   $ pnpm --filter @gateweave/guard-web run deploy
+   $ bun run --cwd apps/web deploy
    $ node scripts/deploy.mjs
    (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, …
      - import "./scripts/dev-secrets" without a file extension (vite.config.ts:…). Add the file extension
@@ -224,7 +208,7 @@ This is the shortest path: no custom domain, no sign-in provider and no email. T
    skip steps 5 and 6. If a deployment with existing connections has a missing or invalid key,
    restore the original value from backup using the command in step 6. When the connections list
    is empty and the key is missing or invalid, follow steps 5 and 6 to set a new key.
-   `pnpm wrangler secret list` shows which secrets the Worker has. To rotate a key, see "Changing it" in
+   `bun run wrangler secret list` shows which secrets the Worker has. To rotate a key, see "Changing it" in
    [Connections and SECRETS_KEY](self-hosting.md#connections-and-secrets_key).
 
    `SECRETS_KEY` is 32 random bytes in base64, and this prints one.
@@ -255,7 +239,7 @@ This is the shortest path: no custom domain, no sign-in provider and no email. T
    This command replaces a key already stored on the Worker, so check the value against step 5.
 
    ```sh
-   pnpm wrangler secret put SECRETS_KEY
+   bun run wrangler secret put SECRETS_KEY
    ```
 
    If you changed the Worker's name in step 4, Wrangler uses the changed name.
@@ -264,7 +248,7 @@ This is the shortest path: no custom domain, no sign-in provider and no email. T
    <summary>Expected output</summary>
 
    ```text
-   $ pnpm --filter @gateweave/guard-web exec wrangler --cwd ../.. "secret" "put" "SECRETS_KEY"
+   $ bun run --cwd apps/web wrangler --cwd ../.. "secret" "put" "SECRETS_KEY"
     ⛅️ wrangler … (update available …)
    ───────────────────────────────────────────────
    ▲ [WARNING] Multiple environments are defined in the Wrangler configuration file, but no target environment was specified for the secret put command.
@@ -338,7 +322,7 @@ This is the shortest path: no custom domain, no sign-in provider and no email. T
     Set the account resources to your account, and the zone resources to all zones from that
     account. Create the token and copy it: Cloudflare shows it once. Also copy your account id,
     32 characters, which is in the dashboard's address and at the foot of an account's overview.
-    `pnpm wrangler whoami` lists your accounts with their ids too.
+    `bun run wrangler whoami` lists your accounts with their ids too.
 
     Without the second permission Cloudflare leaves out every insight about the account's domains,
     and without the third Guard cannot count what the WAF and bots did to each zone (the Traffic

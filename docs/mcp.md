@@ -12,7 +12,7 @@ built, see "MCP" in [architecture.md](architecture.md).
 - Gateweave Cloud: `https://guard.gateweave.com/mcp`
 - A self-hosted copy: `https://<your-guard>/mcp`. It needs `BETTER_AUTH_URL` set to your public
   address, because the sign-in an assistant does is bound to it: without that, `/mcp` answers 404.
-  Apply the migrations too (`pnpm run deploy` does), since they add the tables for the sign-in.
+  Apply the migrations too (`bun run deploy` does), since they add the tables for the sign-in.
   See [self-hosting.md](self-hosting.md).
 
 ### Sign-in
@@ -73,7 +73,7 @@ The table is written from the server's own `tools/list`, not by hand. A test
 tool, run:
 
 ```sh
-UPDATE_MCP_DOCS=1 pnpm --filter @gateweave/guard-web exec vitest run --project unit src/server/mcp/docs.test.ts
+UPDATE_MCP_DOCS=1 bun run --cwd apps/web vitest run --project unit src/server/mcp/docs.test.ts
 ```
 
 <!-- mcp-tools:start -->
