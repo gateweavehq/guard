@@ -278,7 +278,7 @@ export function createGuardServer(access: GuardAccess): McpServer {
 		"list_findings",
 		{
 			title: "List findings",
-			description: `Lists the security findings of a workspace: problems Guard's scans found in its Cloudflare accounts (Security Center insights) and in the dependencies of its GitHub repositories (known vulnerabilities in lockfiles). Open ones by default, most severe first and then newest, as the Findings page lists them. ${DATA_NOTE} To page through a long list, call again with the same filters and the cursor from the last answer. Reading findings here does not clear the "New" badge on the page.`,
+			description: `Lists the security findings of a workspace: problems Guard's scans found in its Cloudflare accounts (Security Center insights, API tokens with no expiry or long unused, zones whose DNSSEC is off or half set up, spikes in WAF blocks and in server errors), in the dependencies of its GitHub repositories (known vulnerabilities in lockfiles), and credential incidents from a repository's credential impact report, where an owner or admin turned that on. Open ones by default, most severe first and then newest, as the Findings page lists them. ${DATA_NOTE} To page through a long list, call again with the same filters and the cursor from the last answer. Reading findings here does not clear the "New" badge on the page.`,
 			inputSchema: z.object({
 				workspace: workspaceInput,
 				status: z
@@ -292,7 +292,9 @@ export function createGuardServer(access: GuardAccess): McpServer {
 					.min(1)
 					.max(200)
 					.optional()
-					.describe("One kind: an insight's class such as dmarc, or an advisory's id."),
+					.describe(
+						"One kind: an insight's class such as dmarc; api_token_no_expiry or api_token_unused; dnssec_off, dnssec_pending, dnssec_ds_left or dnssec_error; waf_spike or edge_5xx; credential-incident; or an advisory's id such as GHSA-xxxx-xxxx-xxxx.",
+					),
 				connection: z
 					.string()
 					.min(1)
