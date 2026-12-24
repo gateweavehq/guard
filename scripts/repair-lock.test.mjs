@@ -102,21 +102,35 @@ test("puts back what the updater dropped, and leaves the result uncommitted", as
 	const { stdout } = await repair("1");
 	assert.equal(await lockOf(clone), right);
 	assert.match(right, /"libc": "glibc"/);
-	assert.match(stdout, /Missing in #1, and back: other\n/);
+	assert.match(stdout, /Missing in #1, and back: other@1\.0\.0\n/);
 	const { stdout: status } = await git(clone, "status", "--porcelain");
 	assert.equal(status, " M bun.lock\n M package.json\n");
 });
 
-test("stops and undoes its changes when a hash or a version differs", async () => {
+test("takes the same version at another place, and names what is no longer needed", async () => {
+	const other = right.match(/^ {4}"other": (\[.*\]),?$/m)[1];
+	const spare = other.replace("other@1.0.0", "other@0.9.0");
+	const moved = `    "tool/other": ${other},\n    "tool/spare": ${spare},\n`;
+	await propose(damaged().replace(/^ {4}"tool": \[/m, (start) => moved + start));
+	const { stdout } = await repair("1");
+	assert.equal(await lockOf(clone), right);
+	assert.match(stdout, /Only in #1, not needed here: other@0\.9\.0\n/);
+	assert.doesNotMatch(stdout, /and back/);
+});
+
+test("stops and undoes its changes when a hash differs", async () => {
 	const hash = right.match(/"tool": \["tool@1\.0\.1".*"(sha512-[^"]+)"\]/)[1];
 	await propose(damaged().replace(hash, `sha512-${Buffer.alloc(64, "x").toString("base64")}`));
-	await assert.rejects(repair("1"), { code: 1, stderr: /tool: tool@1\.0\.1 in the pull request/ });
+	await assert.rejects(repair("1"), { code: 1, stderr: /tool@1\.0\.1 has another hash in the/ });
 	assert.equal((await git(clone, "status", "--porcelain")).stdout, "");
 });
 
-test("stops when Bun adds a package the pull request does not have", async () => {
+test("stops when Bun locks a version that neither the pull request nor main has", async () => {
 	await propose(right.replace(/^ {4}"tool-linux-x64": \[.*\n/m, ""));
-	await assert.rejects(repair("1"), { code: 1, stderr: /tool-linux-x64@1\.0\.1 is not in the/ });
+	await assert.rejects(repair("1"), {
+		code: 1,
+		stderr: /tool-linux-x64@1\.0\.1 is neither in the/,
+	});
 	assert.equal((await git(clone, "status", "--porcelain")).stdout, "");
 });
 
