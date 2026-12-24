@@ -8,7 +8,7 @@ import {
 } from "@gateweave/guard-scan";
 import type { CloudflareScanView } from "../../lib/connection-schemas";
 import type { Database } from "../db";
-import { KEPT_SCANS } from "../db/connections-schema";
+import { KEPT_SCANS, type TrackState } from "../db/connections-schema";
 import { raisedAtFor } from "../notifications/rules";
 import { isSealer, sealerFor } from "../secrets";
 import type { SecretsKeySettings } from "../secrets-key";
@@ -20,7 +20,7 @@ import {
 	dependencyFindings,
 	insightFindings,
 	type LockfilesOutcome,
-	movedDismissals,
+	movedFrom,
 	type PresentFinding,
 } from "./findings";
 import { type ProtectionRead, readConnectionProtection, unstoredProtection } from "./protection";
@@ -237,6 +237,12 @@ interface Known {
 	dismissed_at: number | null;
 	dismissed_by: string | null;
 	dismiss_reason: string | null;
+	track_state: TrackState | null;
+	track_issue_key: string | null;
+	track_issue_url: string | null;
+	track_filed_at: number | null;
+	track_filed_by: string | null;
+	fix_requested_at: number | null;
 }
 
 /**
@@ -454,7 +460,7 @@ async function apply(
 ): Promise<ScanResult> {
 	const { results: known } = await db.$client
 		.prepare(
-			"SELECT id, fingerprint, resolved_at, raised_at, subject, source, kind, dismissed_at, dismissed_by, dismiss_reason FROM finding WHERE connection_id = ?1 AND source <> 'credential-incident'",
+			"SELECT id, fingerprint, resolved_at, raised_at, subject, source, kind, dismissed_at, dismissed_by, dismiss_reason, track_state, track_issue_key, track_issue_url, track_filed_at, track_filed_by, fix_requested_at FROM finding WHERE connection_id = ?1 AND source <> 'credential-incident'",
 		)
 		.bind(connection.id)
 		.all<Known>();
@@ -469,20 +475,38 @@ async function apply(
 	const present = new Set(seen.findings.map((found) => found.fingerprint));
 	const before = new Set(known.map((row) => row.fingerprint));
 	const added = seen.findings.filter((found) => !before.has(found.fingerprint));
-	const dismissals = movedDismissals(
+	const files = { lockfiles: seen.lockfiles ?? [], partial: seen.partial };
+	const dismissed = movedFrom(
 		added,
-		known.flatMap(({ dismissed_at, dismissed_by, dismiss_reason, ...row }) =>
-			dismissed_at === null
-				? []
-				: {
-						...row,
-						dismissedAt: dismissed_at,
-						dismissedBy: dismissed_by,
-						dismissReason: dismiss_reason,
-					},
-		),
-		{ lockfiles: seen.lockfiles ?? [], partial: seen.partial },
+		known.flatMap((row) => (row.dismissed_at === null ? [] : { ...row, at: row.dismissed_at })),
+		files,
 	);
+	// A claim (`filing`) belongs to whoever is calling Track for the old finding right now.
+	const filed = movedFrom(
+		added,
+		known.flatMap((row) =>
+			row.track_state === "filed" || row.track_state === "proposed"
+				? { ...row, at: row.track_filed_at ?? 0 }
+				: [],
+		),
+		files,
+	);
+	/** What people did with the same problem in a lockfile that is gone. */
+	const carried = (fingerprint: string) => {
+		const from = dismissed.get(fingerprint);
+		const issue = filed.get(fingerprint);
+		return {
+			dismissedAt: from?.dismissed_at,
+			dismissedBy: from?.dismissed_by,
+			dismissReason: from?.dismiss_reason,
+			trackState: issue?.track_state,
+			trackIssueKey: issue?.track_issue_key,
+			trackIssueUrl: issue?.track_issue_url,
+			trackFiledAt: issue?.track_filed_at,
+			trackFiledBy: issue?.track_filed_by,
+			fixRequestedAt: issue?.fix_requested_at,
+		};
+	};
 	// What this scan could not see is not gone: a lockfile it could not read, or part of a
 	// repository GitHub did not list.
 	const unseen = (row: Known) =>
@@ -503,12 +527,15 @@ async function apply(
 	const upsert = db.$client.prepare(
 		`INSERT INTO finding (id, organization_id, connection_id, fingerprint, source, severity, kind,
 			subject, title, url, fixed_version, remediation, remediation_key, first_seen_at, last_seen_at, raised_at, notified_at,
-			dismissed_at, dismissed_by, dismiss_reason)
+			dismissed_at, dismissed_by, dismiss_reason,
+			track_state, track_issue_key, track_issue_url, track_filed_at, track_filed_by, fix_requested_at)
 		SELECT json_extract(value, '$.id'), ?1, ?2, json_extract(value, '$.fingerprint'),
 			json_extract(value, '$.source'), json_extract(value, '$.severity'), json_extract(value, '$.kind'),
 			json_extract(value, '$.subject'), json_extract(value, '$.title'), json_extract(value, '$.url'),
 			json_extract(value, '$.fixedVersion'), json_extract(value, '$.remediation'), json_extract(value, '$.remediationKey'), ?3, ?3, json_extract(value, '$.raisedAt'), ?5,
-			json_extract(value, '$.dismissedAt'), json_extract(value, '$.dismissedBy'), json_extract(value, '$.dismissReason')
+			json_extract(value, '$.dismissedAt'), json_extract(value, '$.dismissedBy'), json_extract(value, '$.dismissReason'),
+			json_extract(value, '$.trackState'), json_extract(value, '$.trackIssueKey'), json_extract(value, '$.trackIssueUrl'),
+			json_extract(value, '$.trackFiledAt'), json_extract(value, '$.trackFiledBy'), json_extract(value, '$.fixRequestedAt')
 		FROM json_each(?4) WHERE true
 		ON CONFLICT (organization_id, fingerprint) DO UPDATE SET
 			severity = excluded.severity, kind = excluded.kind, subject = excluded.subject,
@@ -533,7 +560,7 @@ async function apply(
 						return {
 							id: crypto.randomUUID(),
 							...found,
-							...dismissals.get(found.fingerprint),
+							...carried(found.fingerprint),
 							raisedAt: raisedAtFor(
 								row && { raisedAt: row.raised_at, resolvedAt: row.resolved_at },
 								finished,

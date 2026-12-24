@@ -162,27 +162,21 @@ export async function dependencyFindings(scan: RepositoryScan): Promise<Reposito
 	};
 }
 
-/** What an admin decided when dismissing a finding. */
-export interface Dismissal {
-	dismissedAt: number;
-	dismissedBy: string | null;
-	dismissReason: string | null;
-}
-
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
 
 /**
- * The dismissals that new findings take over. A repository that changes its package manager gets
- * another lockfile in the same folder, and so another fingerprint for the same problem: without
- * this, what an admin had dismissed would be open again. Only a lockfile that is gone hands its
- * dismissals on. While both are there, each is judged on its own.
+ * The known finding each new one carries on from. A repository that changes its package manager
+ * gets another lockfile in the same folder, and so another fingerprint for the same problem:
+ * without this, what an admin had dismissed would be open again, and what was filed in Track could
+ * be filed twice. Only a lockfile that is gone hands its findings on. While both are there, each is
+ * judged on its own. Of several, the one with the latest `at` counts.
  */
-export function movedDismissals(
+export function movedFrom<T extends Pick<PresentFinding, "source" | "kind" | "subject">>(
 	added: readonly Pick<PresentFinding, "fingerprint" | "source" | "kind" | "subject">[],
-	known: readonly (Dismissal & Pick<PresentFinding, "source" | "kind" | "subject">)[],
+	known: readonly (T & { at: number })[],
 	{ lockfiles, partial }: Pick<RepositoryFindings, "lockfiles" | "partial">,
-): Map<string, Dismissal> {
-	const moved = new Map<string, Dismissal>();
+): Map<string, T & { at: number }> {
+	const moved = new Map<string, T & { at: number }>();
 	// A lockfile GitHub did not list may still be there.
 	if (partial) return moved;
 	const problem = (found: Pick<PresentFinding, "source" | "kind" | "subject">) => {
@@ -195,18 +189,16 @@ export function movedDismissals(
 		);
 	};
 	const present = new Set(lockfiles);
-	const dismissals = new Map<string, Dismissal>();
+	const latest = new Map<string, T & { at: number }>();
 	for (const row of known) {
-		const at = problem(row);
-		if (!at || present.has(at.lockfile)) continue;
-		const other = dismissals.get(at.key);
-		if (other && other.dismissedAt >= row.dismissedAt) continue;
-		const { dismissedAt, dismissedBy, dismissReason } = row;
-		dismissals.set(at.key, { dismissedAt, dismissedBy, dismissReason });
+		const place = problem(row);
+		if (!place || present.has(place.lockfile)) continue;
+		const other = latest.get(place.key);
+		if (!other || other.at < row.at) latest.set(place.key, row);
 	}
 	for (const found of added) {
-		const dismissal = dismissals.get(problem(found)?.key ?? "");
-		if (dismissal) moved.set(found.fingerprint, dismissal);
+		const from = latest.get(problem(found)?.key ?? "");
+		if (from) moved.set(found.fingerprint, from);
 	}
 	return moved;
 }
