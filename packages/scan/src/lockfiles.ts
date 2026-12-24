@@ -11,11 +11,11 @@ export interface InstalledPackage {
 	readonly version: string;
 }
 
-export type LockfileFormat = "pnpm" | "npm";
+export type LockfileFormat = "pnpm" | "npm" | "bun";
 
 export interface Lockfile {
 	readonly format: LockfileFormat;
-	/** The lockfile's own version, such as "9.0" for pnpm or "3" for npm. */
+	/** The lockfile's own version, such as "9.0" for pnpm or "3" for npm and Bun. */
 	readonly version: string;
 	/**
 	 * Every package installed from a registry, once per version, sorted. Packages from git, a
@@ -28,12 +28,16 @@ const FORMATS: Readonly<Record<string, LockfileFormat>> = {
 	"pnpm-lock.yaml": "pnpm",
 	"package-lock.json": "npm",
 	"npm-shrinkwrap.json": "npm",
+	"bun.lock": "bun",
 };
 
-/** Lockfiles of package managers Guard does not read yet. A repository with one is not checked. */
-const UNREAD_NAMES = new Set(["yarn.lock", "bun.lock", "bun.lockb", "deno.lock"]);
+/**
+ * Lockfiles Guard does not read yet. A repository with one is not checked. `bun.lockb` is the binary
+ * file Bun wrote before 1.2.
+ */
+const UNREAD_NAMES = new Set(["yarn.lock", "bun.lockb", "deno.lock"]);
 
-/** Whether a path names a lockfile that Guard cannot read, such as `yarn.lock` or `bun.lock`. */
+/** Whether a path names a lockfile that Guard cannot read, such as `yarn.lock` or `bun.lockb`. */
 export function isUnreadLockfile(path: string): boolean {
 	return UNREAD_NAMES.has(path.slice(path.lastIndexOf("/") + 1));
 }
@@ -48,6 +52,7 @@ export function parseLockfile(path: string, text: string): Lockfile {
 	const format = lockfileFormat(path);
 	if (format === "pnpm") return parsePnpmLock(text);
 	if (format === "npm") return parseNpmLock(text);
+	if (format === "bun") return parseBunLock(text);
 	throw new UnsupportedLockfileError(`${path} is not a lockfile Guard reads.`);
 }
 
@@ -197,4 +202,51 @@ export function parseNpmLock(text: string): Lockfile {
 		packages.add(entry.name ?? path.slice(at + NODE_MODULES.length), entry.version);
 	}
 	return { format: "npm", version: String(lockfileVersion), packages: packages.sorted() };
+}
+
+const bunLock = z.object({
+	lockfileVersion: z.number().int(),
+	// Each value is a tuple whose first item is "name@version". What follows depends on where the
+	// package came from, and none of it is needed here.
+	packages: z.record(z.string(), z.tuple([z.string()]).rest(z.unknown())),
+});
+
+/** The newest version of the text lockfile there is, which Bun 1.5 writes. The first was 0. */
+const MAX_BUN_LOCK_VERSION = 3;
+
+/**
+ * A string, which is kept whole, or a comma between a value and the end of its list. A comma with no
+ * value before it stays, so that JSON.parse refuses the file. A string that never ends is taken to
+ * the end of the file, which keeps the time in line with the file's size.
+ */
+const STRING_OR_TRAILING_COMMA = /("[^"\\]*(?:\\[\s\S][^"\\]*)*"?)|,(?<![[{,]\s*,)(?=\s*[}\]])/g;
+
+export function parseBunLock(text: string): Lockfile {
+	let json: unknown;
+	try {
+		// Bun writes JSON with trailing commas.
+		json = JSON.parse(text.replace(STRING_OR_TRAILING_COMMA, (_, string) => string ?? ""));
+	} catch {
+		throw new UnsupportedLockfileError("This bun.lock is not valid.");
+	}
+	const parsed = bunLock.safeParse(json);
+	if (!parsed.success) {
+		throw new UnsupportedLockfileError("This file does not look like a Bun lockfile.");
+	}
+	const { lockfileVersion, packages: entries } = parsed.data;
+	if (lockfileVersion < 0 || lockfileVersion > MAX_BUN_LOCK_VERSION) {
+		throw new UnsupportedLockfileError(
+			`Bun lockfile version ${lockfileVersion} is not supported; Guard reads versions 0 to ${MAX_BUN_LOCK_VERSION}.`,
+		);
+	}
+
+	const packages = new PackageSet();
+	for (const [resolution] of Object.values(entries)) {
+		// The key is where the package sits ("web/is-number"), or an alias. The resolution has the
+		// real name, and a version only when the package came from a registry: a workspace member is
+		// "web@workspace:packages/web", and git, tarball and local packages have their address.
+		const parts = splitNameAndVersion(resolution);
+		if (parts) packages.add(...parts);
+	}
+	return { format: "bun", version: String(lockfileVersion), packages: packages.sorted() };
 }

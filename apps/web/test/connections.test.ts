@@ -7,7 +7,7 @@ import {
 	startWorld,
 	type World,
 } from "./connections-world";
-import { ACCOUNT_ID, npmLock, OTHER_ACCOUNT_ID } from "./upstreams";
+import { ACCOUNT_ID, bunLock, npmLock, OTHER_ACCOUNT_ID } from "./upstreams";
 
 const insight = (
 	id: string,
@@ -777,6 +777,33 @@ describe("scanning a repository", () => {
 		world.upstream.osv.down = false;
 		expect((await world.connectionRow(id))?.last_scan_outcome).toBe("unavailable");
 		expect(await world.findingRows(id)).toEqual(before);
+	});
+
+	it("keeps checking a repository that moves to Bun", async () => {
+		world.upstream.addAdvisory({
+			id: "GHSA-lodash",
+			packageName: "lodash",
+			severity: "CRITICAL",
+			summary: "Prototype pollution in lodash",
+			fixed: "4.17.21",
+		});
+		const repository = world.upstream.addRepository("acme/bun", token, 44, {
+			"package-lock.json": npmLock({ lodash: "4.17.20" }),
+		});
+		const { connection } = await world.connectGithub("acme/bun", token);
+
+		delete repository.lockfiles["package-lock.json"];
+		repository.lockfiles["bun.lock"] = bunLock({ lodash: "4.17.20" });
+		await world.scanDue([connection.id]);
+		expect(await world.lockfilesOutcome(connection.id)).toBe("ok");
+		const open = (await world.findingRows(connection.id)).filter((row) => !row.resolved_at);
+		expect(open.map((row) => row.subject)).toEqual(["lodash@4.17.20 in bun.lock"]);
+
+		repository.lockfiles["bun.lock"] = bunLock({ lodash: "4.17.21" });
+		world.upstream.advisories.clear();
+		await world.scanDue([connection.id]);
+		const rows = await world.findingRows(connection.id);
+		expect(rows.filter((row) => !row.resolved_at)).toEqual([]);
 	});
 });
 

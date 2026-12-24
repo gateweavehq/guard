@@ -131,7 +131,7 @@ export interface LockfileList {
 	readonly lockfiles: readonly LockfileEntry[];
 	/** Lockfiles too large to read. */
 	readonly tooLarge: readonly LockfileEntry[];
-	/** Lockfiles of package managers Guard does not read, such as `yarn.lock` or `bun.lock`. */
+	/** Lockfiles Guard does not read, such as `yarn.lock` or `bun.lockb`. */
 	readonly unsupported: readonly string[];
 	/** GitHub listed only part of a very large repository; some lockfiles may be missing. */
 	readonly truncated: boolean;
