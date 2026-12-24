@@ -1,54 +1,29 @@
 import type { BrowserContext, Page } from "@playwright/test";
+import { CORE_PERSON, CORE_WORKSPACE } from "./core-rows";
 import { expect, test, withLocalBrowserContext } from "./fixtures";
 import { waitForHydration } from "./helpers";
-import { organizationOf, seedCoreRows } from "./seed";
 
 // The core surfaces with real rows: protection, findings and traffic render what a scan wrote,
-// and a browser proves the reading path end to end. Rows are seeded straight into the end-to-end
-// database (seed.ts), as no Cloudflare account exists in a test run.
+// and a browser proves the reading path end to end. The rows are in the database before the
+// server starts (core-rows.ts), as no Cloudflare account exists in a test run.
 
-function person(prefix: string) {
-	const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-	return {
-		name: `${prefix} ${id}`,
-		email: `${prefix}-${id}@example.com`,
-		password: `password-${id}`,
-	};
-}
-
-async function signUp(page: Page): Promise<void> {
-	const one = person("core");
-	await page.goto("/login?mode=sign-up");
+async function signIn(page: Page): Promise<void> {
+	await page.goto("/login");
 	await waitForHydration(page);
-	await page.getByLabel("Name").fill(one.name);
-	await page.getByLabel("Email").fill(one.email);
-	await page.getByLabel("Password").fill(one.password);
-	await page.getByRole("button", { name: "Create account" }).click();
-	await expect(page.getByRole("heading", { name: "Workspaces" })).toBeVisible();
-}
-
-async function workspaceWithRows(page: Page): Promise<string> {
-	await signUp(page);
-	const id = Math.random().toString(36).slice(2, 9);
-	const slug = `core-${id}`;
-	await page.goto("/");
-	await waitForHydration(page);
-	await page.getByLabel("Name").fill(`Core ${id}`);
-	await page.getByLabel("URL").fill(slug);
-	await page.getByRole("button", { name: "Create workspace" }).click();
-	await expect(page).toHaveURL(new RegExp(`/${slug}(/|$)`));
-	seedCoreRows(organizationOf(slug));
-	return slug;
+	await page.getByLabel("Email").fill(CORE_PERSON.email);
+	await page.getByLabel("Password").fill(CORE_PERSON.password);
+	await page.getByRole("button", { name: "Sign in", exact: true }).click();
+	await expect(page).not.toHaveURL(/\/login/);
 }
 
 // Run the read-only cases on one worker while keeping each case independent.
 test.describe.configure({ mode: "default", timeout: 180_000 });
 
-let slug: string;
+const slug = CORE_WORKSPACE.slug;
 let session: Awaited<ReturnType<BrowserContext["storageState"]>>;
 test.beforeAll(async ({ browser, baseURL }) => {
 	await withLocalBrowserContext(browser, baseURL, {}, async (context) => {
-		slug = await workspaceWithRows(await context.newPage());
+		await signIn(await context.newPage());
 		session = await context.storageState();
 	});
 });
