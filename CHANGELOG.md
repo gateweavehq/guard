@@ -10,6 +10,35 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-24
+
+Repositories that use Bun are checked for vulnerable packages, and a finding you dismissed stays
+dismissed when a repository changes its package manager. No migration.
+
+### Added
+
+- **Guard reads `bun.lock`.** The packages in it are checked against OSV as those in
+  `package-lock.json`, `npm-shrinkwrap.json` and `pnpm-lock.yaml` are. Until now a repository on Bun
+  was not checked. Guard reads lockfile versions 0 to 3, up to the one Bun 1.5 writes.
+  **Not covered:** `bun.lockb`, the binary file from before Bun 1.2, and packages that come from git, a
+  tarball address or a local folder. The connections page says when a repository has a lockfile that
+  Guard did not read. ([#129](https://github.com/gateweavehq/guard/pull/129))
+
+### Fixed
+
+- **A dismissal stays when the lockfile changes.** A finding belongs to one lockfile, so after a move
+  from npm or pnpm to Bun the same problem came back as a new, open finding. The new finding now takes
+  over the dismissal with its reason, when the old lockfile is gone and the new one is in the same
+  folder. While both files are there, each is judged on its own. A finding that was filed in Track and
+  not dismissed is still a new finding after the move.
+  ([#130](https://github.com/gateweavehq/guard/pull/130))
+
+### If you run your own
+
+- No migration, variable, secret or binding changes. Update as usual.
+- **Repositories that already use Bun can get new findings** at their next scan, within a day or on
+  "Scan now", and the alerts that go with critical and high ones.
+
 ## [0.11.0] - 2026-12-24
 
 Alerts and weekly summaries go only to members whose address is verified. The connections page now
