@@ -5,7 +5,6 @@ import { Label } from "#/components/ui/label";
 import { Switch } from "#/components/ui/switch";
 import { useWorkspace } from "#/components/workspace/context";
 import { changeNotifications, getNotifications, type NotificationsView } from "#/lib/notifications";
-import { useDocumentTitle } from "#/lib/title";
 
 /** Everything this screen says, in one place, so it can be translated without hunting for it. */
 const TEXT = {
@@ -27,6 +26,7 @@ const TEXT = {
 };
 
 export const Route = createFileRoute("/$workspace/settings/notifications")({
+	head: () => ({ meta: [{ title: `${TEXT.title} · Gateweave Guard` }] }),
 	loader: async ({ params }) => {
 		const view = await getNotifications({ data: params.workspace });
 		if (!view) throw notFound();
@@ -38,7 +38,6 @@ export const Route = createFileRoute("/$workspace/settings/notifications")({
 function NotificationsPage() {
 	const view = Route.useLoaderData();
 	const { name } = useWorkspace();
-	useDocumentTitle(TEXT.title);
 
 	return (
 		<section aria-labelledby="notifications-heading" className="space-y-6">

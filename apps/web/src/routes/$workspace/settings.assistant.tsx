@@ -6,7 +6,6 @@ import { ConfirmDialog } from "#/components/workspace/confirm-dialog";
 import { claudeCodeCommand, getGrants, getMcpAddress, takeBackGrant } from "#/lib/assistant";
 import type { AssistantGrant } from "#/lib/assistant-grants";
 import { formatDateTime, formatRelative } from "#/lib/dates";
-import { useDocumentTitle } from "#/lib/title";
 
 /** Everything this screen says, in one place, so it can be translated without hunting for it. */
 const TEXT = {
@@ -39,6 +38,7 @@ const TEXT = {
 };
 
 export const Route = createFileRoute("/$workspace/settings/assistant")({
+	head: () => ({ meta: [{ title: "AI assistant · Gateweave Guard" }] }),
 	loader: async () => {
 		const [address, grants] = await Promise.all([getMcpAddress(), getGrants()]);
 		return { address, grants };
@@ -57,7 +57,6 @@ async function copy(text: string, what: string) {
 
 function AssistantPage() {
 	const { address, grants } = Route.useLoaderData();
-	useDocumentTitle("AI assistant");
 
 	return (
 		<section aria-labelledby="assistant-heading" className="space-y-6">

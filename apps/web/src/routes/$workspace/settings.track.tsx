@@ -7,7 +7,6 @@ import { Label } from "#/components/ui/label";
 import { ConfirmDialog } from "#/components/workspace/confirm-dialog";
 import { isAdminRole, useMyRole, useWorkspace } from "#/components/workspace/context";
 import { formatRelative } from "#/lib/dates";
-import { useDocumentTitle } from "#/lib/title";
 import {
 	changeTrack,
 	getTrack,
@@ -99,6 +98,7 @@ const TEXT = {
 };
 
 export const Route = createFileRoute("/$workspace/settings/track")({
+	head: () => ({ meta: [{ title: `${TEXT.title} · Gateweave Guard` }] }),
 	loader: async ({ params }) => {
 		const page = await getTrack({ data: params.workspace });
 		if (!page) throw notFound();
@@ -108,7 +108,6 @@ export const Route = createFileRoute("/$workspace/settings/track")({
 });
 
 function TrackPage() {
-	useDocumentTitle(TEXT.title);
 	const { sealingProblem, integration, sources, guardOrigin, sourceAddress } =
 		Route.useLoaderData();
 	const admin = isAdminRole(useMyRole());

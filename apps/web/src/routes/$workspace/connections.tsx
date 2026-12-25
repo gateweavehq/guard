@@ -21,7 +21,6 @@ import {
 } from "#/lib/connections";
 import { formatDateTime, formatRelative } from "#/lib/dates";
 import { formatNumber } from "#/lib/numbers";
-import { useDocumentTitle } from "#/lib/title";
 
 /** Everything this screen says, in one place, so it can be translated without hunting for it. */
 const TEXT = {
@@ -170,6 +169,7 @@ const TEXT = {
 const NEEDS_ATTENTION = new Set(["unauthorized", "forbidden", "not_found", "unreadable"]);
 
 export const Route = createFileRoute("/$workspace/connections")({
+	head: () => ({ meta: [{ title: `${TEXT.title} · Gateweave Guard` }] }),
 	loader: async ({ params }) => {
 		const page = await getConnections({ data: params.workspace });
 		if (!page) throw notFound();
@@ -180,7 +180,6 @@ export const Route = createFileRoute("/$workspace/connections")({
 });
 
 function ConnectionsPage() {
-	useDocumentTitle(TEXT.title);
 	const { sealingProblem, connections } = Route.useLoaderData();
 	const canManage = isAdminRole(useMyRole());
 	const [form, setForm] = useState<ConnectionKind | null>(null);
