@@ -12,7 +12,6 @@ import {
 } from "#/lib/connections";
 import { formatUtcDay } from "#/lib/dates";
 import { formatNumber } from "#/lib/numbers";
-import { useDocumentTitle } from "#/lib/title";
 
 /** Everything this screen says, in one place, so it can be translated without hunting for it. */
 const TEXT = {
@@ -73,6 +72,7 @@ const TEXT = {
 };
 
 export const Route = createFileRoute("/$workspace/traffic")({
+	head: () => ({ meta: [{ title: `${TEXT.title} · Gateweave Guard` }] }),
 	loader: async ({ params }) => {
 		const page = await getTraffic({ data: params.workspace });
 		if (!page) throw notFound();
@@ -83,7 +83,6 @@ export const Route = createFileRoute("/$workspace/traffic")({
 });
 
 function TrafficPage() {
-	useDocumentTitle(TEXT.title);
 	const page = Route.useLoaderData();
 	const { slug } = useWorkspace();
 

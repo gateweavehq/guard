@@ -19,7 +19,6 @@ import {
 	STATUS_LABEL,
 	sortZones,
 } from "#/lib/protection";
-import { useDocumentTitle } from "#/lib/title";
 import { cn } from "#/lib/utils";
 
 /** Everything this screen says, in one place, so it can be translated without hunting for it. */
@@ -63,6 +62,7 @@ const TEXT = {
 };
 
 export const Route = createFileRoute("/$workspace/protection")({
+	head: () => ({ meta: [{ title: `${TEXT.title} · Gateweave Guard` }] }),
 	loader: async ({ params }) => {
 		const page = await getProtection({ data: params.workspace });
 		if (!page) throw notFound();
@@ -73,7 +73,6 @@ export const Route = createFileRoute("/$workspace/protection")({
 });
 
 function ProtectionPage() {
-	useDocumentTitle(TEXT.title);
 	const page = Route.useLoaderData();
 	const { slug } = useWorkspace();
 	const [issue, setIssue] = useState<IssueId | null>(null);

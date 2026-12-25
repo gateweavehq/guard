@@ -32,7 +32,6 @@ import {
 import { formatDateTime, formatRelative } from "#/lib/dates";
 import { FINDINGS_SEEN_EVENT, isNewSince } from "#/lib/new-findings";
 import { formatNumber } from "#/lib/numbers";
-import { useDocumentTitle } from "#/lib/title";
 import { safeTrackHref, type TrackStatusView } from "#/lib/track";
 import { cn } from "#/lib/utils";
 
@@ -120,6 +119,7 @@ const TEXT = {
 };
 
 export const Route = createFileRoute("/$workspace/findings")({
+	head: () => ({ meta: [{ title: `${TEXT.title} · Gateweave Guard` }] }),
 	validateSearch: FindingFilters,
 	loaderDeps: ({ search }) => ({ filters: search }),
 	loader: async ({ params, deps }) => {
@@ -149,7 +149,6 @@ const SEVERITY_STYLE: Record<FindingSeverity, string> = {
 };
 
 function FindingsPage() {
-	useDocumentTitle(TEXT.title);
 	const page = Route.useLoaderData();
 	const { slug } = useWorkspace();
 	const filters = Route.useSearch();

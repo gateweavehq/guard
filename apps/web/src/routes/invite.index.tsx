@@ -10,8 +10,12 @@ import { Button } from "#/components/ui/button";
 import { previewInvitation } from "#/lib/members";
 import { clearPendingInvitation, openInvitationLink } from "#/lib/pending-invitation";
 import { getLegalLinks } from "#/lib/session";
+import { useDocumentTitle } from "#/lib/title";
+
+const DEFAULT_TITLE = "Invitation";
 
 export const Route = createFileRoute("/invite/")({
+	head: () => ({ meta: [{ title: `${DEFAULT_TITLE} · Gateweave Guard` }] }),
 	// A verification link that failed sends the browser back here with an error code.
 	validateSearch: z.object({
 		error: z.string().optional().catch(undefined),
@@ -68,6 +72,9 @@ function FragmentInvitePage() {
 	const { error } = Route.useSearch();
 	const [state, setState] = useState<State>({ status: "loading" });
 	const [retryCount, setRetryCount] = useState(0);
+	// The workspace is known only once the fragment's preview arrives, after the page has loaded.
+	const invitation = state.status === "ready" ? state.preview.invitation : null;
+	useDocumentTitle(invitation ? `Join ${invitation.workspaceName}` : DEFAULT_TITLE);
 	const retryInvitation = useRef<{
 		invitationId: string;
 		flow: string | undefined;

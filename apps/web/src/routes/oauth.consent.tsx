@@ -7,7 +7,6 @@ import { Button } from "#/components/ui/button";
 import { authClient, inAuthorizationFlow } from "#/lib/auth-client";
 import { getConsentRequest, redirectDestination } from "#/lib/oauth";
 import { getLegalLinks } from "#/lib/session";
-import { useDocumentTitle } from "#/lib/title";
 
 // Better Auth sends people here with the signed authorization request in the query. Loose, so
 // none of it is dropped: the OAuth client plugin posts the whole query back with the decision.
@@ -17,6 +16,7 @@ const consentSearch = z.looseObject({
 });
 
 export const Route = createFileRoute("/oauth/consent")({
+	head: () => ({ meta: [{ title: "Authorize app · Gateweave Guard" }] }),
 	validateSearch: consentSearch,
 	loaderDeps: ({ search }) => ({ clientId: search.client_id }),
 	loader: async ({ deps }) => {
@@ -34,7 +34,6 @@ function ConsentPage() {
 	const search = Route.useSearch();
 	const searchStr = useLocation({ select: (location) => location.searchStr });
 	const [pending, setPending] = useState(false);
-	useDocumentTitle("Authorize app");
 
 	if (!request || !inAuthorizationFlow(searchStr)) {
 		return (

@@ -1,6 +1,13 @@
 import { useEffect } from "react";
 
-/** Names the browser tab after what is on screen, e.g. "Repositories · Gateweave Guard". */
+/**
+ * Names the browser tab after what is on screen, e.g. "Repositories · Gateweave Guard".
+ * Only for a title the router's `head` cannot know: one decided in the browser after the page
+ * has loaded, such as an invitation preview fetched from a fragment or an account page's
+ * post-action state. Everything else belongs in the route's `head`, which the router applies
+ * on every navigation, so a page without one falls back to the product's name instead of
+ * keeping the page before it's (MAIL-69).
+ */
 export function useDocumentTitle(title: string | undefined): void {
 	useEffect(() => {
 		if (title) document.title = `${title} · Gateweave Guard`;
