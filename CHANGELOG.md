@@ -10,6 +10,24 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-25
+
+A fix for the tab's title: the sign-in page and the other pages no longer show the title of the page
+before them.
+
+### Fixed
+
+- **The tab names the page you are on.** After leaving a page with its own title, such as an
+  invitation or a workspace page, for the sign-in page or another page with a fixed title, the tab
+  kept the earlier title, and a screen reader announced that as the page's name. Each page now gives
+  its title to the router, so the tab follows every move, back and forward included.
+  ([#143](https://github.com/gateweavehq/guard/pull/143))
+
+### If you run your own
+
+- There is no migration, and no new variable, secret or binding, so you can go back to 0.13.0
+  without losing anything.
+
 ## [0.13.0] - 2026-12-24
 
 **Before you update a copy that Workers Builds deploys:** this release builds with Bun. If the build
