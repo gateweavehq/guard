@@ -74,6 +74,14 @@ describe("paging findings", () => {
 		expect(secondPage.text).toContain("Page 2");
 	});
 
+	it("shows no matches when a search misses all open findings", async () => {
+		const page = await world.page(`/${world.slug}/findings?q=absent-host`);
+		expect(page.status).toBe(200);
+		expect(page.text).toContain("No findings match.");
+		expect(page.text).toContain("Try other words or filters.");
+		expect(page.text).not.toContain("No open findings.");
+	});
+
 	it("normalizes a page emptied by an ordinary dismissal, retaining the filters", async () => {
 		const before = (await world.findings("page=2")).body;
 		const only = before.groups.flatMap((one) => one.members)[0];
