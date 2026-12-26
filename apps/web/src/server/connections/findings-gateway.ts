@@ -185,6 +185,7 @@ export async function findingsOf(
 	return {
 		hasConnections: (connections?.n ?? 0) > 0,
 		total,
+		members: all.reduce((count, group) => count + group.members.length, 0),
 		page,
 		seenAt,
 		loadedAt,

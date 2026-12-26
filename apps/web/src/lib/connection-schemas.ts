@@ -143,6 +143,8 @@ export interface FindingsPage {
 	groups: FindingGroupView[];
 	/** How many groups match, which may be more than are listed. */
 	total: number;
+	/** How many findings the matching groups hold between them. */
+	members: number;
 	/** The page listed, moved back to the last available one when the asked page no longer exists. */
 	page: number;
 	/** When this member last opened Findings: what "New" is measured from. */
