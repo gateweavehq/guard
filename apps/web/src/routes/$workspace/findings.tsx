@@ -47,7 +47,7 @@ const TEXT = {
 	noOpen: "No open findings.",
 	noOpenHint: "Everything Guard reads from your connections is in order.",
 	noMatch: "No findings match.",
-	noMatchHint: "Try other filters.",
+	noMatchHint: "Try other words or filters.",
 	filters: "Filters",
 	severity: "Severity",
 	source: "Source",
@@ -193,7 +193,8 @@ function FindingsPage() {
 	}
 
 	const status = filters.status ?? "open";
-	const filtered = filters.severity !== undefined || filters.source !== undefined;
+	const filtered =
+		filters.severity !== undefined || filters.source !== undefined || filters.q !== undefined;
 	const pageNumber = page.page;
 	const first = (pageNumber - 1) * FINDINGS_PER_PAGE + 1;
 	const last = (pageNumber - 1) * FINDINGS_PER_PAGE + page.groups.length;
