@@ -1,11 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
+import { RelativeTime } from "#/components/time";
 import { Button } from "#/components/ui/button";
 import { ConfirmDialog } from "#/components/workspace/confirm-dialog";
 import { claudeCodeCommand, getGrants, getMcpAddress, takeBackGrant } from "#/lib/assistant";
 import type { AssistantGrant } from "#/lib/assistant-grants";
-import { formatDateTime, formatRelative } from "#/lib/dates";
 
 /** Everything this screen says, in one place, so it can be translated without hunting for it. */
 const TEXT = {
@@ -131,16 +131,12 @@ function Allowed({ initial }: { initial: AssistantGrant[] }) {
 									{TEXT.goesTo(grant.destination)}
 								</p>
 								<p className="text-xs text-muted-foreground">
-									<span title={formatDateTime(grant.allowedAt)}>
-										{TEXT.allowed(formatRelative(grant.allowedAt))}
-									</span>
+									<RelativeTime at={grant.allowedAt} words={TEXT.allowed} />
 									{" · "}
 									{grant.lastUsedAt === null ? (
 										TEXT.notUsed
 									) : (
-										<span title={formatDateTime(grant.lastUsedAt)}>
-											{TEXT.lastUsed(formatRelative(grant.lastUsedAt))}
-										</span>
+										<RelativeTime at={grant.lastUsedAt} words={TEXT.lastUsed} />
 									)}
 								</p>
 							</div>

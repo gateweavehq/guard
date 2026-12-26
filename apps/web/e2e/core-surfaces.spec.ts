@@ -131,3 +131,27 @@ test("the traffic page shows the seeded day counts", async ({ page }) => {
 		"traffic: the seeded totals",
 	).toBeVisible();
 });
+
+test.describe("in a browser far from the server, in another language", () => {
+	test.use({
+		locale: "de-DE",
+		// Where it is another day than in UTC, which is what the server writes.
+		timezoneId: new Date().getUTCHours() < 12 ? "Etc/GMT+12" : "Pacific/Kiritimati",
+	});
+
+	// Each page is loaded from the server; the fixture fails the test when React renders one again.
+	test("pages keep the server's page and show the reader's times", async ({ page }) => {
+		// As when minutes pass between the server's page and the browser's first render of it.
+		await page.clock.setSystemTime(Date.now() + 5 * 60_000);
+		for (const path of ["connections", "protection", "settings/members"]) {
+			await page.goto(`/${slug}/${path}`);
+			await waitForHydration(page);
+			const times = page.getByRole("main").locator("time[title]");
+			await expect(times.first(), path).not.toHaveAttribute("title", /UTC/);
+			const titles = await times.evaluateAll((all) =>
+				all.map((time) => time.getAttribute("title")),
+			);
+			expect(titles.join("\n"), path).not.toContain("UTC");
+		}
+	});
+});

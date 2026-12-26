@@ -1,12 +1,12 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { CircleCheck, CircleDashed, CircleMinus, EyeOff, TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { RelativeTime } from "#/components/time";
 import { Button } from "#/components/ui/button";
 import { useWorkspace } from "#/components/workspace/context";
 import { Notice } from "#/components/workspace/notice";
 import { getProtection, type ProtectionRuleView, type ProtectionZoneView } from "#/lib/connections";
 import { zoneDashboardUrl } from "#/lib/dashboard-links";
-import { formatDateTime, formatRelative } from "#/lib/dates";
 import {
 	actionName,
 	activityOf,
@@ -241,13 +241,13 @@ function ZoneCard({
 			<div className="space-y-1">
 				<h3 className="wrap-anywhere font-medium">{zone.name}</h3>
 				<p className="text-xs text-muted-foreground">
-					{[
-						showConnection ? TEXT.fromConnection(zone.connectionName) : null,
-						zone.plan ? TEXT.plan(zone.plan) : null,
-						zone.readAt === null ? TEXT.notRead : TEXT.readAt(formatRelative(zone.readAt)),
-					]
-						.filter(Boolean)
-						.join(" · ")}
+					{showConnection && `${TEXT.fromConnection(zone.connectionName)} · `}
+					{zone.plan && `${TEXT.plan(zone.plan)} · `}
+					{zone.readAt === null ? (
+						TEXT.notRead
+					) : (
+						<RelativeTime at={zone.readAt} words={TEXT.readAt} />
+					)}
 				</p>
 			</div>
 			<ul aria-label={TEXT.checklist} className="divide-y rounded-md border">
@@ -339,7 +339,7 @@ function RuleItem({ rule }: { rule: ProtectionRuleView }) {
 				{Number.isNaN(changed) ? (
 					TEXT.changedUnknown
 				) : (
-					<span title={formatDateTime(changed)}>{TEXT.changed(formatRelative(changed))}</span>
+					<RelativeTime at={changed} words={TEXT.changed} />
 				)}
 			</p>
 			<p className="text-xs text-muted-foreground" title={TEXT.activityHint}>
