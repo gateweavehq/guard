@@ -83,7 +83,13 @@ const rule = v.object({
 	last_updated: v.fallback(v.nullish(v.string()), null),
 	// Only the id of what an `execute` rule runs, which names a managed ruleset.
 	action_parameters: v.fallback(
-		v.nullish(v.object({ id: v.fallback(v.nullish(v.string()), null) })),
+		v.nullish(
+			v.pipe(
+				v.unknown(),
+				v.check((value) => !Array.isArray(value)),
+				v.object({ id: v.fallback(v.nullish(v.string()), null) }),
+			),
+		),
 		null,
 	),
 });
@@ -92,7 +98,11 @@ type Rule = v.InferOutput<typeof rule>;
 
 const entrypoint = v.object({
 	success: v.literal(true),
-	result: v.object({ rules: v.fallback(v.nullish(v.array(rule)), null) }),
+	result: v.pipe(
+		v.unknown(),
+		v.check((value) => !Array.isArray(value)),
+		v.object({ rules: v.fallback(v.nullish(v.array(rule)), null) }),
+	),
 });
 
 // Only a valid managed entrypoint can establish that no ruleset is explicitly deployed.
@@ -101,7 +111,13 @@ const managedRule = v.pipe(
 		...v.pick(rule, ["id"]).entries,
 		action: v.pipe(v.string(), v.minLength(1)),
 		enabled: v.optional(v.boolean(), true),
-		action_parameters: v.nullish(v.object({ id: v.nullish(v.pipe(v.string(), v.minLength(1))) })),
+		action_parameters: v.nullish(
+			v.pipe(
+				v.unknown(),
+				v.check((value) => !Array.isArray(value)),
+				v.object({ id: v.nullish(v.pipe(v.string(), v.minLength(1))) }),
+			),
+		),
 	}),
 	v.check((one) => one.action !== "execute" || one.action_parameters?.id != null),
 );
@@ -118,7 +134,11 @@ const rulesets = v.object({
 
 const botManagement = v.object({
 	success: v.literal(true),
-	result: v.object({ fight_mode: v.fallback(v.nullish(v.boolean()), null) }),
+	result: v.pipe(
+		v.unknown(),
+		v.check((value) => !Array.isArray(value)),
+		v.object({ fight_mode: v.fallback(v.nullish(v.boolean()), null) }),
+	),
 });
 
 const securityLevel = v.object({

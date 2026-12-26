@@ -156,14 +156,22 @@ export function parsePnpmLock(text: string): Lockfile {
 const npmLock = v.object({
 	lockfileVersion: v.pipe(v.number(), v.safeInteger()),
 	packages: v.optional(
-		v.record(
-			v.string(),
-			v.object({
-				name: v.optional(v.string()),
-				version: v.optional(v.string()),
-				resolved: v.optional(v.string()),
-				link: v.optional(v.boolean()),
-			}),
+		v.pipe(
+			v.unknown(),
+			v.check((value) => !Array.isArray(value)),
+			v.record(
+				v.string(),
+				v.pipe(
+					v.unknown(),
+					v.check((value) => !Array.isArray(value)),
+					v.object({
+						name: v.optional(v.string()),
+						version: v.optional(v.string()),
+						resolved: v.optional(v.string()),
+						link: v.optional(v.boolean()),
+					}),
+				),
+			),
 		),
 	),
 });
@@ -208,7 +216,11 @@ const bunLock = v.object({
 	lockfileVersion: v.pipe(v.number(), v.safeInteger()),
 	// Each value is a tuple whose first item is "name@version". What follows depends on where the
 	// package came from, and none of it is needed here.
-	packages: v.record(v.string(), v.tupleWithRest([v.string()], v.unknown())),
+	packages: v.pipe(
+		v.unknown(),
+		v.check((value) => !Array.isArray(value)),
+		v.record(v.string(), v.tupleWithRest([v.string()], v.unknown())),
+	),
 });
 
 /** The newest version of the text lockfile there is, which Bun 1.5 writes. The first was 0. */

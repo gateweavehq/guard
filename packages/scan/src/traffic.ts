@@ -107,7 +107,13 @@ const zonesResponse = v.object({
 			// its stored traffic would go.
 			status: v.picklist(ZONE_STATUSES),
 			plan: v.fallback(
-				v.nullish(v.object({ name: v.fallback(v.nullish(v.string()), null) })),
+				v.nullish(
+					v.pipe(
+						v.unknown(),
+						v.check((value) => !Array.isArray(value)),
+						v.object({ name: v.fallback(v.nullish(v.string()), null) }),
+					),
+				),
 				null,
 			),
 		}),
@@ -200,23 +206,37 @@ function pagesAgree(info: { per_page: number; total_count: number; total_pages?:
 
 // --- GraphQL ----------------------------------------------------------------------------------
 
-const graphqlResponse = v.object({
-	data: v.nullish(v.unknown()),
-	errors: v.fallback(
-		v.nullish(
-			v.array(
-				v.object({
-					message: v.optional(v.fallback(v.string(), ""), ""),
-					extensions: v.fallback(
-						v.nullish(v.object({ code: v.fallback(v.nullish(v.string()), null) })),
-						null,
+const graphqlResponse = v.pipe(
+	v.unknown(),
+	v.check((value) => !Array.isArray(value)),
+	v.object({
+		data: v.nullish(v.unknown()),
+		errors: v.fallback(
+			v.nullish(
+				v.array(
+					v.pipe(
+						v.unknown(),
+						v.check((value) => !Array.isArray(value)),
+						v.object({
+							message: v.optional(v.fallback(v.string(), ""), ""),
+							extensions: v.fallback(
+								v.nullish(
+									v.pipe(
+										v.unknown(),
+										v.check((value) => !Array.isArray(value)),
+										v.object({ code: v.fallback(v.nullish(v.string()), null) }),
+									),
+								),
+								null,
+							),
+						}),
 					),
-				}),
+				),
 			),
+			null,
 		),
-		null,
-	),
-});
+	}),
+);
 
 interface GraphqlError {
 	readonly message: string;

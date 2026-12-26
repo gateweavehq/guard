@@ -66,10 +66,14 @@ export interface Advisory {
 
 const batchResponse = v.object({
 	results: v.array(
-		v.object({
-			vulns: v.optional(v.array(v.object({ id: v.string(), modified: v.string() }))),
-			next_page_token: v.optional(v.string()),
-		}),
+		v.pipe(
+			v.unknown(),
+			v.check((value) => !Array.isArray(value)),
+			v.object({
+				vulns: v.optional(v.array(v.object({ id: v.string(), modified: v.string() }))),
+				next_page_token: v.optional(v.string()),
+			}),
+		),
 	),
 });
 
@@ -81,7 +85,16 @@ const event = v.union([
 ]);
 
 const databaseSpecific = v.optional(
-	v.fallback(v.optional(v.object({ severity: v.optional(v.string()) })), undefined),
+	v.fallback(
+		v.optional(
+			v.pipe(
+				v.unknown(),
+				v.check((value) => !Array.isArray(value)),
+				v.object({ severity: v.optional(v.string()) }),
+			),
+		),
+		undefined,
+	),
 );
 
 const vulnerability = v.object({
@@ -98,7 +111,21 @@ const vulnerability = v.object({
 			v.object({
 				package: v.optional(v.object({ ecosystem: v.string(), name: v.string() })),
 				ranges: v.optional(
-					v.array(v.object({ type: v.string(), events: v.array(v.union([event, v.object({})])) })),
+					v.array(
+						v.object({
+							type: v.string(),
+							events: v.array(
+								v.union([
+									event,
+									v.pipe(
+										v.unknown(),
+										v.check((value) => !Array.isArray(value)),
+										v.object({}),
+									),
+								]),
+							),
+						}),
+					),
 				),
 				versions: v.optional(v.array(v.string())),
 				database_specific: databaseSpecific,

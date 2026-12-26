@@ -38,6 +38,7 @@ it("distinguishes omitted and explicit undefined under strict projections", () =
 	);
 });
 it("keeps lockfile version and tuple checks", () => {
+	expect(() => parseBunLock(JSON.stringify({ lockfileVersion: 1, packages: [] }))).toThrow();
 	for (const parse of [parseNpmLock, parseBunLock]) {
 		expect(() =>
 			parse(JSON.stringify({ lockfileVersion: Number.MAX_SAFE_INTEGER + 1, packages: {} })),
