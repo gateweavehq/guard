@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as v from "valibot";
 import { CLOUDFLARE_API, isAccountId } from "./cloudflare";
 import { UpstreamError, type UpstreamFailure } from "./errors";
 import { apiBase, type FetchOptions, readJson, send } from "./http";
@@ -75,54 +75,55 @@ export interface Protection {
 	readonly securityLevel: Part<{ level: string }>;
 }
 
-const rule = z.object({
-	id: z.string().min(1),
-	action: z.string().catch(""),
-	description: z.string().nullish().catch(null),
-	enabled: z.boolean().catch(true),
-	last_updated: z.string().nullish().catch(null),
+const rule = v.object({
+	id: v.pipe(v.string(), v.minLength(1)),
+	action: v.optional(v.fallback(v.string(), ""), ""),
+	description: v.fallback(v.nullish(v.string()), null),
+	enabled: v.optional(v.fallback(v.boolean(), true), true),
+	last_updated: v.fallback(v.nullish(v.string()), null),
 	// Only the id of what an `execute` rule runs, which names a managed ruleset.
-	action_parameters: z
-		.object({ id: z.string().nullish().catch(null) })
-		.nullish()
-		.catch(null),
+	action_parameters: v.fallback(
+		v.nullish(v.object({ id: v.fallback(v.nullish(v.string()), null) })),
+		null,
+	),
 });
 
-type Rule = z.infer<typeof rule>;
+type Rule = v.InferOutput<typeof rule>;
 
-const entrypoint = z.object({
-	success: z.literal(true),
-	result: z.object({ rules: z.array(rule).nullish().catch(null) }),
+const entrypoint = v.object({
+	success: v.literal(true),
+	result: v.object({ rules: v.fallback(v.nullish(v.array(rule)), null) }),
 });
 
 // Only a valid managed entrypoint can establish that no ruleset is explicitly deployed.
-const managedRule = rule
-	.pick({ id: true })
-	.extend({
-		action: z.string().min(1),
-		enabled: z.boolean().default(true),
-		action_parameters: z.object({ id: z.string().min(1).nullish() }).nullish(),
-	})
-	.refine((one) => one.action !== "execute" || one.action_parameters?.id != null);
+const managedRule = v.pipe(
+	v.object({
+		...v.pick(rule, ["id"]).entries,
+		action: v.pipe(v.string(), v.minLength(1)),
+		enabled: v.optional(v.boolean(), true),
+		action_parameters: v.nullish(v.object({ id: v.nullish(v.pipe(v.string(), v.minLength(1))) })),
+	}),
+	v.check((one) => one.action !== "execute" || one.action_parameters?.id != null),
+);
 
-const managedEntrypoint = z.object({
-	success: z.literal(true),
-	result: z.object({ rules: z.array(managedRule) }),
+const managedEntrypoint = v.object({
+	success: v.literal(true),
+	result: v.object({ rules: v.array(managedRule) }),
 });
 
-const rulesets = z.object({
-	success: z.literal(true),
-	result: z.array(z.object({ id: z.string(), name: z.string().nullish().catch(null) })),
+const rulesets = v.object({
+	success: v.literal(true),
+	result: v.array(v.object({ id: v.string(), name: v.fallback(v.nullish(v.string()), null) })),
 });
 
-const botManagement = z.object({
-	success: z.literal(true),
-	result: z.object({ fight_mode: z.boolean().nullish().catch(null) }),
+const botManagement = v.object({
+	success: v.literal(true),
+	result: v.object({ fight_mode: v.fallback(v.nullish(v.boolean()), null) }),
 });
 
-const securityLevel = z.object({
-	success: z.literal(true),
-	result: z.object({ value: z.string().min(1) }),
+const securityLevel = v.object({
+	success: v.literal(true),
+	result: v.object({ value: v.pipe(v.string(), v.minLength(1)) }),
 });
 
 function url(options: FetchOptions, zoneId: string, path: string): string {
@@ -132,7 +133,7 @@ function url(options: FetchOptions, zoneId: string, path: string): string {
 async function get<T>(
 	account: Credentials,
 	address: string,
-	schema: z.ZodType<T>,
+	schema: v.GenericSchema<unknown, T>,
 	options: FetchOptions,
 ): Promise<T> {
 	const response = await send(

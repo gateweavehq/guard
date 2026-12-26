@@ -1,7 +1,8 @@
-import { z } from "zod";
+import * as v from "valibot";
 import { CLOUDFLARE_API, isAccountId } from "./cloudflare";
 import { UpstreamError, type UpstreamFailure } from "./errors";
 import { apiBase, type FetchOptions, readJson, send } from "./http";
+import { nonNegativeInteger, positiveInteger } from "./validation";
 
 // Daily counts of WAF and bot activity, visitor requests and errors by response status. Guard reads
 // them with the zone permission Analytics › Read, and asks for aggregates and for nothing that
@@ -95,30 +96,30 @@ const ZONE_STATUSES = [
 	"read only",
 ] as const;
 
-const zonesResponse = z.object({
-	success: z.literal(true),
-	result: z.array(
-		z.object({
-			id: z.string().min(1),
-			name: z.string().min(1),
+const zonesResponse = v.object({
+	success: v.literal(true),
+	result: v.array(
+		v.object({
+			id: v.pipe(v.string(), v.minLength(1)),
+			name: v.pipe(v.string(), v.minLength(1)),
 			// Only the statuses Cloudflare names. Anything else, "active " included, fails the list:
 			// read as not active, the zone would drop out of the scan, its findings would close and
 			// its stored traffic would go.
-			status: z.enum(ZONE_STATUSES),
-			plan: z
-				.object({ name: z.string().nullish().catch(null) })
-				.nullish()
-				.catch(null),
+			status: v.picklist(ZONE_STATUSES),
+			plan: v.fallback(
+				v.nullish(v.object({ name: v.fallback(v.nullish(v.string()), null) })),
+				null,
+			),
 		}),
 	),
 	// What the list says of its own size. Without it, a short page cannot be told from the last one,
 	// and a zone never read would have its findings closed. `page` and `count` are checked when given.
-	result_info: z.object({
-		per_page: z.number().int().positive(),
-		total_count: z.number().int().nonnegative(),
-		page: z.number().int().positive().optional(),
-		count: z.number().int().nonnegative().optional(),
-		total_pages: z.number().int().nonnegative().optional(),
+	result_info: v.object({
+		per_page: positiveInteger,
+		total_count: nonNegativeInteger,
+		page: v.optional(positiveInteger),
+		count: v.optional(nonNegativeInteger),
+		total_pages: v.optional(nonNegativeInteger),
 	}),
 });
 
@@ -199,20 +200,22 @@ function pagesAgree(info: { per_page: number; total_count: number; total_pages?:
 
 // --- GraphQL ----------------------------------------------------------------------------------
 
-const graphqlResponse = z.object({
-	data: z.unknown().nullish(),
-	errors: z
-		.array(
-			z.object({
-				message: z.string().catch(""),
-				extensions: z
-					.object({ code: z.string().nullish().catch(null) })
-					.nullish()
-					.catch(null),
-			}),
-		)
-		.nullish()
-		.catch(null),
+const graphqlResponse = v.object({
+	data: v.nullish(v.unknown()),
+	errors: v.fallback(
+		v.nullish(
+			v.array(
+				v.object({
+					message: v.optional(v.fallback(v.string(), ""), ""),
+					extensions: v.fallback(
+						v.nullish(v.object({ code: v.fallback(v.nullish(v.string()), null) })),
+						null,
+					),
+				}),
+			),
+		),
+		null,
+	),
 });
 
 interface GraphqlError {
@@ -334,32 +337,37 @@ export interface ErrorDay {
 
 export type ZoneErrors = ZoneDays<ErrorDay>;
 
-const date = z.string().regex(DAY);
-const groups = <T extends z.ZodRawShape>(dimensions: T) =>
-	z.array(z.object({ count: z.number().nonnegative(), dimensions: z.object(dimensions) }));
+const date = v.pipe(v.string(), v.regex(DAY));
+const groups = <T extends v.ObjectEntries>(dimensions: T) =>
+	v.array(
+		v.object({
+			count: v.pipe(v.number(), v.finite(), v.minValue(0)),
+			dimensions: v.object(dimensions),
+		}),
+	);
 
-const trafficZone = z.object({
-	zoneTag: z.string(),
-	byAction: groups({ date, securityAction: z.string(), securitySource: z.string() }),
+const trafficZone = v.object({
+	zoneTag: v.string(),
+	byAction: groups({ date, securityAction: v.string(), securitySource: v.string() }),
 	byCountry: groups({
 		date,
-		securityAction: z.string(),
-		clientCountryName: z.string(),
+		securityAction: v.string(),
+		clientCountryName: v.string(),
 	}),
 	byHost: groups({
 		date,
-		securityAction: z.string(),
-		clientRequestHTTPHost: z.string(),
+		securityAction: v.string(),
+		clientRequestHTTPHost: v.string(),
 	}),
 });
 
-const errorZone = z.object({
-	zoneTag: z.string(),
+const errorZone = v.object({
+	zoneTag: v.string(),
 	visits: groups({ date }),
 	errors: groups({
 		date,
-		edgeResponseStatus: z.number().int().min(500).max(599),
-		clientRequestHTTPHost: z.string(),
+		edgeResponseStatus: v.pipe(v.number(), v.safeInteger(), v.minValue(500), v.maxValue(599)),
+		clientRequestHTTPHost: v.string(),
 	}),
 });
 
@@ -435,7 +443,7 @@ async function readDaily<T extends { zoneTag: string }, D>(
 	range: { since: string; until: string },
 	options: FetchOptions,
 	query: string,
-	schema: z.ZodType<T>,
+	schema: v.GenericSchema<unknown, T>,
 	daysOf: (zone: T) => D[],
 ): Promise<Map<string, ZoneDays<D>>> {
 	if (!isAccountId(account.accountId)) throw notAccount();
@@ -463,13 +471,13 @@ async function readDaily<T extends { zoneTag: string }, D>(
 		// A path refusal fails the WAF read as a whole. For server errors we can hold the named zone alone.
 		query === ERRORS_QUERY ? zoneIds : [],
 	);
-	const dailyData = z.object({
-		viewer: z.object({ accounts: z.array(z.object({ zones: z.array(schema) })) }),
+	const dailyData = v.object({
+		viewer: v.object({ accounts: v.array(v.object({ zones: v.array(schema) })) }),
 	});
-	const parsed = data === null ? null : dailyData.safeParse(data);
+	const parsed = data === null ? null : v.safeParse(dailyData, data);
 	if (parsed && !parsed.success) throw unexpected();
 	const answered = new Map(
-		(parsed?.data.viewer.accounts[0]?.zones ?? []).map((zone) => [zone.zoneTag, zone]),
+		(parsed?.output.viewer.accounts[0]?.zones ?? []).map((zone) => [zone.zoneTag, zone]),
 	);
 	const out = new Map<string, ZoneDays<D>>();
 	for (const id of zoneIds) {
@@ -611,14 +619,14 @@ export interface RuleTraffic {
 	readonly partial: boolean;
 }
 
-const settingsData = z.object({
-	viewer: z.object({
-		zones: z.array(
-			z.object({
-				settings: z.object({
-					firewallEventsAdaptive: z.object({
-						enabled: z.boolean(),
-						maxPageSize: z.number().int().positive().nullish().catch(null),
+const settingsData = v.object({
+	viewer: v.object({
+		zones: v.array(
+			v.object({
+				settings: v.object({
+					firewallEventsAdaptive: v.object({
+						enabled: v.boolean(),
+						maxPageSize: v.fallback(v.nullish(positiveInteger), null),
 					}),
 				}),
 			}),
@@ -626,18 +634,18 @@ const settingsData = z.object({
 	}),
 });
 
-const eventsData = z.object({
-	viewer: z.object({
-		zones: z.array(
-			z.object({
-				firewallEventsAdaptive: z.array(
-					z.object({
-						ruleId: z.string().catch(""),
-						description: z.string().nullish().catch(null),
-						source: z.string().catch(""),
-						action: z.string().catch(""),
-						sampleInterval: z.number().catch(1),
-						datetime: z.string(),
+const eventsData = v.object({
+	viewer: v.object({
+		zones: v.array(
+			v.object({
+				firewallEventsAdaptive: v.array(
+					v.object({
+						ruleId: v.optional(v.fallback(v.string(), ""), ""),
+						description: v.fallback(v.nullish(v.string()), null),
+						source: v.optional(v.fallback(v.string(), ""), ""),
+						action: v.optional(v.fallback(v.string(), ""), ""),
+						sampleInterval: v.optional(v.fallback(v.pipe(v.number(), v.finite()), 1), 1),
+						datetime: v.string(),
 					}),
 				),
 			}),
@@ -661,7 +669,7 @@ const eventsQuery = (upper: "datetime_lt" | "datetime_leq") =>
       orderBy: [datetime_DESC]) { ruleId description source action sampleInterval datetime }
   } } }`;
 
-type Event = z.infer<
+type Event = v.InferOutput<
 	typeof eventsData
 >["viewer"]["zones"][number]["firewallEventsAdaptive"][number];
 
@@ -685,9 +693,9 @@ export async function readRules(
 		new UpstreamError("cloudflare", "forbidden", "cloudflare refused this zone's events");
 	const first = await graphql(account, SETTINGS_QUERY, { zone: zoneId }, options);
 	if (first.forbiddenZones.size > 0) throw refused();
-	const settings = settingsData.safeParse(first.data);
+	const settings = v.safeParse(settingsData, first.data);
 	const node = settings.success
-		? settings.data.viewer.zones[0]?.settings.firewallEventsAdaptive
+		? settings.output.viewer.zones[0]?.settings.firewallEventsAdaptive
 		: undefined;
 	if (!node) throw unexpected();
 	if (!node.enabled) {
@@ -707,9 +715,9 @@ export async function readRules(
 			options,
 		);
 		if (reply.forbiddenZones.size > 0) throw refused();
-		const answer = eventsData.safeParse(reply.data);
+		const answer = v.safeParse(eventsData, reply.data);
 		if (!answer.success) throw unexpected();
-		const rows = answer.data.viewer.zones[0]?.firewallEventsAdaptive ?? [];
+		const rows = answer.output.viewer.zones[0]?.firewallEventsAdaptive ?? [];
 		if (rows.length < limit) {
 			events.push(...rows);
 			break;
