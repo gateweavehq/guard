@@ -521,6 +521,30 @@ describe("a server that has an owner", () => {
 			// Characters that mean something to a search mean nothing here.
 			expect((await listing(guard, owner, { q: "%" })).matching).toBe(0);
 			expect((await listing(guard, owner, { q: "_" })).matching).toBe(0);
+			// A long text searches too: D1 refuses a LIKE pattern over 50 bytes, so the search
+			// is instr(), where the length means nothing.
+			expect(
+				(await listing(guard, owner, { q: `bulk.test and ${"a very long tail ".repeat(5)}` }))
+					.matching,
+			).toBe(0);
+			expect((await listing(guard, owner, { q: `${"b".repeat(60)}ulk7` })).matching).toBe(0);
+			expect((await listing(guard, owner, { q: `${"x".repeat(55)}seventh` })).matching).toBe(0);
+			expect(
+				(await listing(guard, owner, { q: `bulk7@bulk.test ${"padding ".repeat(8)}` })).matching,
+			).toBe(0);
+			expect((await listing(guard, owner, { q: `${"p".repeat(55)}` })).matching).toBe(0);
+			// …while a long text that is contained does match.
+			await guard.db
+				.prepare(
+					"INSERT INTO sign_up_allow (entry, note, added_at, added_by) VALUES ('long@tail.test', ?, 1, 'x')",
+				)
+				.bind(`a note with a long tail ${"of many words ".repeat(6)}`)
+				.run();
+			expect(
+				(
+					await listing(guard, owner, { q: `tail of many words ${"of many words ".repeat(4)}` })
+				).entries.map((e) => e.entry),
+			).toEqual(["long@tail.test"]);
 		});
 
 		it("holds the list to 5,000 entries, in the page and in the database", async () => {

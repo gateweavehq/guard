@@ -386,9 +386,9 @@ describe("the old security level finding", () => {
 		]);
 
 		expect(await levelOffOf(world, connection.id)).toEqual([]);
-		expect((await world.findings()).body.findings.map((one) => one.kind)).not.toContain(
-			"security_level_off",
-		);
+		expect(
+			(await world.findings()).body.groups.flatMap((one) => one.members).map((one) => one.kind),
+		).not.toContain("security_level_off");
 	});
 
 	it("resolves on the next scan when an earlier Guard left it open", async () => {
@@ -404,9 +404,9 @@ describe("the old security level finding", () => {
 		const [found] = await levelOffOf(world, connection.id);
 		expect(found?.resolved_at).not.toBeNull();
 		// Resolved even though the level is still "essentially_off": it no longer means anything.
-		expect((await world.findings()).body.findings.map((one) => one.kind)).not.toContain(
-			"security_level_off",
-		);
+		expect(
+			(await world.findings()).body.groups.flatMap((one) => one.members).map((one) => one.kind),
+		).not.toContain("security_level_off");
 	});
 
 	it("resolves even when the level or the zone list cannot be read, since nothing judges it now", async () => {

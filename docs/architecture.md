@@ -324,7 +324,8 @@ the zones, all of them are held. A status Guard does not know, or a malformed da
 zone's read the same way. Zones are read six at a time, within 20 seconds of a scan
 (`DNSSEC_CONCURRENCY`, `DNSSEC_BUDGET_MS`); at the deadline, requests still running are called off,
 and every zone not read by then is held for the next scan, so a slow Cloudflare never keeps a scan
-past its lease. The zone list itself is read to the end its `result_info.total_count` names, and
+past its lease. Each day the scan starts at a different zone so it can cover large accounts over
+several days. The zone list itself is read to the end its `result_info.total_count` names, and
 fails, holding everything, when the count is missing, its `total_pages` disagrees with it, a page
 comes up short or past `total_pages` before the count is reached, a page is sent twice or is not
 the one asked for, or a zone's status is not one Cloudflare names (`active `

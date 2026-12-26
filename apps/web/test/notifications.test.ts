@@ -100,7 +100,9 @@ describe("the New badge", () => {
 		// The owner joined before the scan found anything, so it is all new to them.
 		expect(await newCount(world, world.owner)).toEqual({ status: 200, count: 1 });
 		const page = (await world.findings()).body;
-		expect(page.findings.map((finding) => isNewSince(finding, page.seenAt))).toEqual([true]);
+		expect(
+			page.groups.flatMap((one) => one.members).map((finding) => isNewSince(finding, page.seenAt)),
+		).toEqual([true]);
 
 		const seen = await world.guard.fetch(`${origin}/api/findings/${world.slug}`, {
 			method: "POST",
@@ -110,7 +112,11 @@ describe("the New badge", () => {
 		expect(seen.status).toBe(200);
 		expect(await newCount(world, world.owner)).toEqual({ status: 200, count: 0 });
 		const after = (await world.findings()).body as FindingsPage;
-		expect(after.findings.map((finding) => isNewSince(finding, after.seenAt))).toEqual([false]);
+		expect(
+			after.groups
+				.flatMap((one) => one.members)
+				.map((finding) => isNewSince(finding, after.seenAt)),
+		).toEqual([false]);
 
 		// A finding a later scan raises is new again, and only to those who have not seen it.
 		account.insights.push(insight("i2", "dmarc", "example.com", "Moderate"));

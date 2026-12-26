@@ -1,43 +1,5 @@
 import { expect, newBrowserContext, test } from "./fixtures";
-import { waitForHydration } from "./helpers";
-
-interface Person {
-	name: string;
-	email: string;
-	password: string;
-}
-
-function person(prefix: string): Person {
-	const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-	return {
-		name: `${prefix} ${id}`,
-		email: `${prefix}-${id}@example.com`,
-		password: `password-${id}`,
-	};
-}
-
-async function signUp(page: import("@playwright/test").Page, person: Person): Promise<void> {
-	await page.goto("/login?mode=sign-up");
-	await waitForHydration(page);
-	await page.getByLabel("Name").fill(person.name);
-	await page.getByLabel("Email").fill(person.email);
-	await page.getByLabel("Password").fill(person.password);
-	await page.getByRole("button", { name: "Create account" }).click();
-	await expect(page.getByRole("heading", { name: "Workspaces" })).toBeVisible();
-}
-
-async function createWorkspace(
-	page: import("@playwright/test").Page,
-	name: string,
-	slug: string,
-): Promise<void> {
-	await page.goto("/");
-	await waitForHydration(page);
-	await page.getByLabel("Name").fill(name);
-	await page.getByLabel("URL").fill(slug);
-	await page.getByRole("button", { name: "Create workspace" }).click();
-	await expect(page).toHaveURL(new RegExp(`/${slug}(/|$)`));
-}
+import { createWorkspace, person, signUp, waitForHydration } from "./helpers";
 
 async function createInvitation(
 	page: import("@playwright/test").Page,

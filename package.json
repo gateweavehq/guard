@@ -16,11 +16,11 @@
 			"@types/node": "26.6.12",
 			"drizzle-kit": "0.31.11",
 			"drizzle-orm": "0.45.4",
-			"typescript": "7.0.2",
+			"typescript": "7.1.2",
 			"valibot": "1.6.0",
-			"vite": "8.4.2",
+			"vite": "8.4.5",
 			"vitest": "5.1.2",
-			"wrangler": "4.173.0",
+			"wrangler": "4.177.0",
 			"zod": "4.6.7"
 		}
 	},
@@ -34,10 +34,10 @@
 		"deploy": "bun run --cwd apps/web deploy",
 		"wrangler": "bun run --cwd apps/web wrangler --cwd ../..",
 		"typecheck": "bun run --workspaces --if-present typecheck",
-		"test": "bun run --workspaces --if-present test && node --test scripts/check-dependency-audit.test.mjs scripts/dependabot-policy.test.mjs scripts/install-policy.test.mjs scripts/repair-lock.test.mjs scripts/test-files.test.mjs scripts/update-copy.test.mjs",
+		"test": "bun run --workspaces --if-present test && node --test scripts/check-dependency-audit.test.mjs scripts/dependabot-policy.test.mjs scripts/install-policy.test.mjs scripts/repair-lock.test.mjs scripts/shared-parts.test.mjs scripts/test-files.test.mjs scripts/update-copy.test.mjs",
 		"audit:dependencies": "node scripts/check-dependency-audit.mjs",
 		"repair:lock": "node scripts/repair-lock.mjs",
-		"check": "biome check",
+		"check": "biome check && node scripts/shared-parts.mjs",
 		"format": "biome check --write",
 		"verify": "bun run check && bun run typecheck && bun run test && bun run build"
 	},
@@ -51,7 +51,7 @@
 		"esbuild@<0.25.0": "0.25.12"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.6.10",
+		"@biomejs/biome": "2.6.12",
 		"typescript": "catalog:"
 	},
 	"cloudflare": {

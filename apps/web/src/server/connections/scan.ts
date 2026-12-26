@@ -58,9 +58,7 @@ export interface ScanResult {
  * result could not be written, which is not the same thing to whoever asked.
  */
 export type ScanRun =
-	| { state: "recorded"; result: ScanResult }
-	| { state: "held" }
-	| { state: "unrecorded" };
+	{ state: "recorded"; result: ScanResult } | { state: "held" } | { state: "unrecorded" };
 
 /**
  * What a connection's `last_scan_outcome` says after a scan that could not be written. No row of

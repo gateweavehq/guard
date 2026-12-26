@@ -7,12 +7,7 @@ export type UpstreamService = "cloudflare" | "github" | "osv";
  * documents, which is a bug here or a change there.
  */
 export type UpstreamFailure =
-	| "unauthorized"
-	| "forbidden"
-	| "not_found"
-	| "rate_limited"
-	| "unavailable"
-	| "invalid_response";
+	"unauthorized" | "forbidden" | "not_found" | "rate_limited" | "unavailable" | "invalid_response";
 
 export class UpstreamError extends Error {
 	override readonly name = "UpstreamError";

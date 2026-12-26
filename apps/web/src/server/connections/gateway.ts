@@ -187,8 +187,7 @@ async function ownConnection(workspaceId: string, id: string) {
 
 /** What starting a scan comes to: its summary, or why not, in the words and status a page gets. */
 export type ScanNowOutcome =
-	| { ok: true; scan: ScanSummary }
-	| { ok: false; status: number; error: string };
+	{ ok: true; scan: ScanSummary } | { ok: false; status: number; error: string };
 
 /**
  * "Scan now" for a member the caller has already found to belong: owners and admins only, once in a

@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
 	type ConnectionKind,
 	type FindingFiltersOutput,
+	type FindingGroupView,
 	type FindingView,
 	MAX_DISMISS_REASON,
 	type ScanSummary,
@@ -47,7 +48,7 @@ export interface WorkspaceAccess {
 	findings(
 		filters: FindingFiltersOutput,
 		window: FindingsWindow,
-	): Promise<{ total: number; findings: FindingView[] }>;
+	): Promise<{ total: number; members: number; groups: FindingGroupView[] }>;
 	finding(id: string): Promise<FindingDetail | null>;
 	/** The workspace's connections and their scan state: never a token or its hint. */
 	connections(): Promise<ConnectionHealth[]>;
@@ -314,7 +315,7 @@ export function createGuardServer(access: GuardAccess): McpServer {
 					.max(MAX_FINDINGS_PER_CALL)
 					.optional()
 					.describe(
-						`How many to return, up to ${MAX_FINDINGS_PER_CALL}. ${DEFAULT_FINDINGS_PER_CALL} if left out.`,
+						`How many groups to return, up to ${MAX_FINDINGS_PER_CALL}. ${DEFAULT_FINDINGS_PER_CALL} if left out. The same finding of several sites is one group, a group always comes complete with all its sites, and the cursor walks groups.`,
 					),
 				cursor: z
 					.string()
@@ -324,6 +325,11 @@ export function createGuardServer(access: GuardAccess): McpServer {
 			}),
 			outputSchema: z.looseObject({
 				total: z.number().describe("How many findings match, which may be more than are returned."),
+				groups: z
+					.number()
+					.describe(
+						"How many groups the matching findings form: the same finding of several sites is one group.",
+					),
 				findings: z.array(findingSummary),
 				nextCursor: z.string().nullable().describe("Pass it back as cursor for the next page."),
 			}),
@@ -337,7 +343,7 @@ export function createGuardServer(access: GuardAccess): McpServer {
 				const connection = input.connection
 					? await findConnection(workspace, input.connection)
 					: undefined;
-				const { total, findings } = await workspace.findings(
+				const { total, members, groups } = await workspace.findings(
 					{ status: input.status, severity: input.severity, source: input.source },
 					{
 						limit,
@@ -347,11 +353,15 @@ export function createGuardServer(access: GuardAccess): McpServer {
 						...(input.new_only && { newOnly: true }),
 					},
 				);
-				const next = offset + findings.length;
+				// The page counts and pages groups, so the cursor walks groups; a group is never
+				// split over two answers. Its members come together, in the same flat shape as before.
+				const flat = groups.flatMap((group) => group.members);
+				const next = offset + groups.length;
 				return {
-					total,
-					findings: findings.map(summaryOf),
-					nextCursor: findings.length === limit && next < total ? `o${next}` : null,
+					total: members,
+					groups: total,
+					findings: flat.map(summaryOf),
+					nextCursor: groups.length === limit && next < total ? `o${next}` : null,
 				};
 			}),
 	);

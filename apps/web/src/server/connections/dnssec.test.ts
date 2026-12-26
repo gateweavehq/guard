@@ -9,6 +9,7 @@ import {
 	dnssecFinding,
 	dnssecFingerprint,
 	dnssecPrefix,
+	firstZone,
 	readConnectionDnssec,
 } from "./dnssec";
 
@@ -62,7 +63,31 @@ describe("dnssecFinding", () => {
 	});
 });
 
+describe("firstZone", () => {
+	it.each([50, 300, 1000])("covers %i zones in 13 daily tenths", (count) => {
+		for (const start of [0, NOW, NOW + 137 * DAY]) {
+			const seen = new Set<number>();
+			for (let day = 0; day < 13; day++) {
+				const first = firstZone(start + day * DAY, count);
+				expect(Number.isInteger(first)).toBe(true);
+				expect(first).toBeGreaterThanOrEqual(0);
+				expect(first).toBeLessThan(count);
+				for (let i = 0; i < count / 10; i++) seen.add((first + i) % count);
+			}
+			expect(seen.size).toBe(count);
+		}
+	});
+});
+
 describe("readConnectionDnssec", () => {
+	it("has nothing to hold when there are no zones", async () => {
+		expect(await readConnectionDnssec(ACCOUNT, "t", {}, [], NOW)).toEqual({
+			outcome: "ok",
+			findings: [],
+			held: [],
+		});
+	});
+
 	it("holds everything when the zones were not listed", async () => {
 		expect(await readConnectionDnssec(ACCOUNT, "t", {}, null, NOW)).toEqual({
 			outcome: null,
@@ -144,6 +169,7 @@ describe("readConnectionDnssec", () => {
 			id: at.toString(16).padStart(32, "0"),
 			name: `z${at}.example`,
 		}));
+		expect(firstZone(NOW, zones.length)).toBeGreaterThan(0);
 		let inFlight = 0;
 		let most = 0;
 		const fetch = (async () => {
@@ -183,6 +209,42 @@ describe("readConnectionDnssec", () => {
 		});
 	});
 
+	it("breaks ties between failures in list order even when the last zone goes first", async () => {
+		const zones = [ZONE, { ...ZONE, id: "b".repeat(32) }];
+		const fetch = (async (input: RequestInfo | URL) =>
+			new Response(null, {
+				status: String(input).includes(ZONE.id) ? 429 : 503,
+			})) as typeof globalThis.fetch;
+		const read = await readConnectionDnssec(ACCOUNT, "t", { fetch }, zones, NOW + DAY);
+		expect(firstZone(NOW + DAY, zones.length)).toBe(1);
+		expect(read.outcome).toBe("rate_limited");
+		expect(read.held).toEqual(zones.map((zone) => dnssecFingerprint(ACCOUNT, zone.id)));
+	});
+
+	it("starts a limited scan at a different zone the next day", async () => {
+		const zones = Array.from({ length: 10 }, (_, at) => ({
+			...ZONE,
+			id: at.toString(16).padStart(32, "0"),
+		}));
+		const starts: number[] = [];
+		for (const now of [NOW, NOW + DAY]) {
+			const asked: number[] = [];
+			const fetch = (async (input: RequestInfo | URL) => {
+				asked.push(zones.findIndex((zone) => String(input).includes(zone.id)));
+				await new Promise((resolve) => setTimeout(resolve, 30));
+				return Response.json({ success: true, result: { status: "active", modified_on: null } });
+			}) as typeof globalThis.fetch;
+			await readConnectionDnssec(ACCOUNT, "t", { fetch }, zones, now, {
+				concurrency: 2,
+				budgetMs: 10,
+			});
+			const first = firstZone(now, zones.length);
+			expect(asked).toEqual([first, (first + 1) % zones.length]);
+			starts.push(first);
+		}
+		expect(starts[0]).not.toBe(starts[1]);
+	});
+
 	it("holds the zones it had no time for, rather than judge them", async () => {
 		const zones = Array.from({ length: 10 }, (_, at) => ({
 			...ZONE,
@@ -201,7 +263,9 @@ describe("readConnectionDnssec", () => {
 		});
 		expect(asked).toBe(2);
 		expect(read.findings).toHaveLength(2);
-		expect(read.held).toEqual(zones.slice(2).map((zone) => dnssecFingerprint(ACCOUNT, zone.id)));
+		const first = firstZone(NOW, zones.length);
+		const held = zones.filter((_, i) => i !== first && i !== (first + 1) % zones.length);
+		expect(read.held).toEqual(held.map((zone) => dnssecFingerprint(ACCOUNT, zone.id)));
 		expect(read.outcome).toBe("partial");
 	});
 });

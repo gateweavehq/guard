@@ -422,8 +422,14 @@ describe("scans by fingerprint", () => {
 		// The page lists open findings by severity, critical first.
 		const listed = (await world.findings()).body;
 		expect(listed.hasConnections).toBe(true);
-		expect(listed.findings.map((one) => one.severity)).toEqual(["critical", "moderate", "low"]);
-		expect(listed.findings.every((one) => one.connectionName === "Main")).toBe(true);
+		expect(listed.groups.flatMap((one) => one.members).map((one) => one.severity)).toEqual([
+			"critical",
+			"moderate",
+			"low",
+		]);
+		expect(
+			listed.groups.flatMap((one) => one.members).every((one) => one.connectionName === "Main"),
+		).toBe(true);
 	});
 
 	it("keeps only the last 30 scans of a connection", async () => {
@@ -488,8 +494,10 @@ describe("dismissing", () => {
 				reason: "The marketing site has its own HSTS",
 			});
 			expect(done.status).toBe(200);
-			expect((await world.findings()).body.findings).toEqual([]);
-			const dismissed = (await world.findings("status=dismissed")).body.findings;
+			expect((await world.findings()).body.groups.flatMap((one) => one.members)).toEqual([]);
+			const dismissed = (await world.findings("status=dismissed")).body.groups.flatMap(
+				(one) => one.members,
+			);
 			expect(dismissed).toMatchObject([
 				{ id: found.id, status: "dismissed", dismissReason: "The marketing site has its own HSTS" },
 			]);
@@ -497,7 +505,7 @@ describe("dismissing", () => {
 			// Cloudflare still reports it, with new details: it stays dismissed, and is kept up to date.
 			account.insights = [insight("i1", "hsts_not_enabled", "example.com", "Low")];
 			await world.scanDue([connection.id]);
-			expect((await world.findings()).body.findings).toEqual([]);
+			expect((await world.findings()).body.groups.flatMap((one) => one.members)).toEqual([]);
 			const afterScan = (await world.findingRows(connection.id))[0];
 			expect(afterScan).toMatchObject({ severity: "low", resolved_at: null });
 			expect(afterScan?.dismissed_at).not.toBeNull();
@@ -507,11 +515,15 @@ describe("dismissing", () => {
 			account.insights = [];
 			await world.scanDue([connection.id]);
 			expect((await world.findingRows(connection.id))[0]?.resolved_at).not.toBeNull();
-			expect((await world.findings("status=dismissed")).body.findings).toHaveLength(1);
+			expect(
+				(await world.findings("status=dismissed")).body.groups.flatMap((one) => one.members),
+			).toHaveLength(1);
 			account.insights = [insight("i1", "hsts_not_enabled")];
 			await world.scanDue([connection.id]);
-			expect((await world.findings()).body.findings).toEqual([]);
-			expect((await world.findings("status=dismissed")).body.findings).toHaveLength(1);
+			expect((await world.findings()).body.groups.flatMap((one) => one.members)).toEqual([]);
+			expect(
+				(await world.findings("status=dismissed")).body.groups.flatMap((one) => one.members),
+			).toHaveLength(1);
 
 			// Undoing it needs an admin, and brings the finding back as it now is.
 			expect(
@@ -520,7 +532,7 @@ describe("dismissing", () => {
 			expect((await world.changeFinding(admin, { action: "undismiss", id: found.id })).status).toBe(
 				200,
 			);
-			expect((await world.findings()).body.findings).toHaveLength(1);
+			expect((await world.findings()).body.groups.flatMap((one) => one.members)).toHaveLength(1);
 			const after = (await world.findingRows(connection.id))[0];
 			expect(after).toMatchObject({ dismissed_at: null, dismiss_reason: null });
 		} finally {
@@ -580,12 +592,10 @@ describe("listing findings", () => {
 
 			const all = (await world.findings()).body;
 			expect(all.total).toBe(3);
-			expect(all.findings.map((one) => `${one.severity}:${one.kind}`)).toEqual([
-				"critical:spf",
-				"high:GHSA-lodash",
-				"low:dmarc",
-			]);
-			const dependency = all.findings[1];
+			expect(
+				all.groups.flatMap((one) => one.members).map((one) => `${one.severity}:${one.kind}`),
+			).toEqual(["critical:spf", "high:GHSA-lodash", "low:dmarc"]);
+			const dependency = all.groups.flatMap((one) => one.members)[1];
 			expect(dependency).toMatchObject({
 				source: "dependency",
 				subject: "lodash@4.17.20 in package-lock.json",
@@ -595,14 +605,26 @@ describe("listing findings", () => {
 				connectionKind: "github",
 				connectionName: "acme/shop",
 			});
-			expect((await world.findings("source=cloudflare")).body.findings).toHaveLength(2);
-			expect((await world.findings("source=dependency")).body.findings).toHaveLength(1);
-			expect((await world.findings("severity=low")).body.findings.map((one) => one.kind)).toEqual([
-				"dmarc",
-			]);
-			expect((await world.findings("status=resolved")).body.findings).toEqual([]);
+			expect(
+				(await world.findings("source=cloudflare")).body.groups.flatMap((one) => one.members),
+			).toHaveLength(2);
+			expect(
+				(await world.findings("source=dependency")).body.groups.flatMap((one) => one.members),
+			).toHaveLength(1);
+			expect(
+				(await world.findings("severity=low")).body.groups
+					.flatMap((one) => one.members)
+					.map((one) => one.kind),
+			).toEqual(["dmarc"]);
+			expect(
+				(await world.findings("status=resolved")).body.groups.flatMap((one) => one.members),
+			).toEqual([]);
 			// Filters the app does not know are ignored rather than trusted.
-			expect((await world.findings("severity=bogus&status=bogus")).body.findings).toHaveLength(3);
+			expect(
+				(await world.findings("severity=bogus&status=bogus")).body.groups.flatMap(
+					(one) => one.members,
+				),
+			).toHaveLength(3);
 		} finally {
 			await world.dispose();
 		}
@@ -633,13 +655,19 @@ describe("listing findings", () => {
 			const { connection } = await world.connectCloudflare(ACCOUNT_ID, cloudflareToken(1));
 
 			const listed = (await world.findings()).body;
-			expect(listed.findings).toHaveLength(2);
-			expect(listed.findings.find((one) => one.kind === "access_policy_insecure")).toMatchObject({
+			expect(listed.groups.flatMap((one) => one.members)).toHaveLength(2);
+			expect(
+				listed.groups
+					.flatMap((one) => one.members)
+					.find((one) => one.kind === "access_policy_insecure"),
+			).toMatchObject({
 				remediation: fallback,
 				remediationSource: "guard",
 				remediationKey: key,
 			});
-			expect(listed.findings.find((one) => one.kind === "dmarc")).toMatchObject({
+			expect(
+				listed.groups.flatMap((one) => one.members).find((one) => one.kind === "dmarc"),
+			).toMatchObject({
 				remediation: "Publish a DMARC record that rejects spoofed mail.",
 				remediationSource: "cloudflare",
 			});
@@ -665,7 +693,9 @@ describe("listing findings", () => {
 			access.resolve_text = "Restrict the application to the people who should reach it.";
 			await world.scanDue([connection.id]);
 			expect(
-				(await world.findings()).body.findings.find((one) => one.kind === "access_policy_insecure"),
+				(await world.findings()).body.groups
+					.flatMap((one) => one.members)
+					.find((one) => one.kind === "access_policy_insecure"),
 			).toMatchObject({
 				remediation: "Restrict the application to the people who should reach it.",
 				remediationSource: "cloudflare",
@@ -713,7 +743,10 @@ describe("a dismissed finding whose lockfile is replaced", () => {
 				id: root.id,
 				reason: "Only used in the build",
 			});
-			const open = async () => (await world.findings()).body.findings.map((one) => one.subject);
+			const open = async () =>
+				(await world.findings()).body.groups
+					.flatMap((one) => one.members)
+					.map((one) => one.subject);
 			expect(await open()).toEqual(["lodash@4.17.20 in tools/package-lock.json"]);
 
 			// Both lockfiles are there: the new one is judged on its own.
@@ -725,9 +758,9 @@ describe("a dismissed finding whose lockfile is replaced", () => {
 				"lodash@4.17.20 in tools/bun.lock",
 				"lodash@4.17.20 in tools/package-lock.json",
 			]);
-			const moved = (await world.findings("status=dismissed")).body.findings.find(
-				(one) => one.subject === "lodash@4.17.19 in bun.lock",
-			);
+			const moved = (await world.findings("status=dismissed")).body.groups
+				.flatMap((one) => one.members)
+				.find((one) => one.subject === "lodash@4.17.19 in bun.lock");
 			expect(moved).toMatchObject({ dismissReason: "Only used in the build" });
 			const by = await world.guard.db
 				.prepare(
@@ -793,7 +826,7 @@ describe("scanning a repository", () => {
 		world.upstream.advisories.clear();
 		await world.scanDue([connection.id]);
 		expect((await world.findingRows(connection.id))[0]?.resolved_at).not.toBeNull();
-		expect((await world.findings()).body.findings).toEqual([]);
+		expect((await world.findings()).body.groups.flatMap((one) => one.members)).toEqual([]);
 	});
 
 	it("records when a repository's dependencies were not checked", async () => {
@@ -924,7 +957,7 @@ describe("a scan that fails", () => {
 			await world.scanDue([connection.id], 1);
 			expect((await world.connectionRow(connection.id))?.last_scan_outcome).toBe("unreadable");
 			expect(await world.findingRows(connection.id)).toHaveLength(1);
-			expect((await world.findings()).body.findings).toHaveLength(1);
+			expect((await world.findings()).body.groups.flatMap((one) => one.members)).toHaveLength(1);
 		} finally {
 			await world.dispose();
 		}
@@ -1379,7 +1412,9 @@ describe("removing a connection", () => {
 			});
 			expect(await counts(a.connection.id)).toEqual({ findings: 0, scans: 0 });
 			expect(await counts(b.connection.id)).toEqual({ findings: 1, scans: 1 });
-			expect((await world.findings()).body.findings.map((one) => one.kind)).toEqual(["spf"]);
+			expect(
+				(await world.findings()).body.groups.flatMap((one) => one.members).map((one) => one.kind),
+			).toEqual(["spf"]);
 			expect((await world.act(world.owner, remove)).status).toBe(404);
 			// What a removed connection held is gone from every table, its sealed token included.
 			const dump = await world.dump();

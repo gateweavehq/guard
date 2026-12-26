@@ -1,5 +1,5 @@
 import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-router";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { LiveButton } from "#/components/live-button";
 import { Button } from "#/components/ui/button";
@@ -19,12 +19,14 @@ import {
 	changeFindings,
 	FINDINGS_PER_PAGE,
 	FindingFilters,
+	type FindingGroupView,
 	type FindingSeverity,
 	type FindingSource,
 	type FindingStatus,
 	type FindingView,
 	getFindings,
 	MAX_DISMISS_REASON,
+	MAX_FINDINGS_SEARCH,
 	SEVERITIES,
 	SOURCES,
 	STATUSES,
@@ -46,7 +48,7 @@ const TEXT = {
 	noOpen: "No open findings.",
 	noOpenHint: "Everything Guard reads from your connections is in order.",
 	noMatch: "No findings match.",
-	noMatchHint: "Try other filters.",
+	noMatchHint: "Try other words or filters.",
 	filters: "Filters",
 	severity: "Severity",
 	source: "Source",
@@ -113,6 +115,11 @@ const TEXT = {
 	filedProposed: "Proposed in Track. A person there has to accept it first.",
 	fixSent: "Agents asked. Its trigger takes it from there.",
 	fixWaiting: "Track keeps the label as a proposal for a person to accept first.",
+	search: "Search",
+	searchHint: "In the title, the site or the kind.",
+	searchGo: "Search",
+	sites: (count: string) => `${count} sites`,
+	sitesList: "Sites with this finding",
 	connectTrackMember: "Ask an admin to connect Gateweave Track to file findings there.",
 	connectTrackAdmin: "Connect Gateweave Track to file findings there.",
 	toTrackSettings: "Settings",
@@ -166,6 +173,16 @@ function FindingsPage() {
 		});
 	}, []);
 
+	// The search can change without the field: with Ctrl K, a link or Back.
+	// Not when the page opens: somebody may have typed in it before React took over.
+	const searchField = useRef<HTMLInputElement>(null);
+	const shownSearch = useRef(filters.q);
+	useEffect(() => {
+		if (shownSearch.current === filters.q) return;
+		shownSearch.current = filters.q;
+		if (searchField.current) searchField.current.value = filters.q ?? "";
+	}, [filters.q]);
+
 	if (!page.hasConnections) {
 		return (
 			<div className="mx-auto max-w-4xl space-y-6 px-4 py-10 sm:px-6">
@@ -187,17 +204,51 @@ function FindingsPage() {
 	}
 
 	const status = filters.status ?? "open";
-	const filtered = filters.severity !== undefined || filters.source !== undefined;
+	const filtered =
+		filters.severity !== undefined || filters.source !== undefined || filters.q !== undefined;
 	const pageNumber = page.page;
 	const first = (pageNumber - 1) * FINDINGS_PER_PAGE + 1;
-	const last = (pageNumber - 1) * FINDINGS_PER_PAGE + page.findings.length;
+	const last = (pageNumber - 1) * FINDINGS_PER_PAGE + page.groups.length;
 	const hasPrevious = pageNumber > 1;
 	const hasNext = last < page.total;
 	const searchPage = (page: number) => (page > 1 ? page : undefined);
 	return (
 		<div className="mx-auto max-w-4xl space-y-6 px-4 py-10 sm:px-6">
 			<h1 className="text-xl font-semibold tracking-tight">{TEXT.title}</h1>
-			<form className="flex flex-wrap gap-4" aria-label={TEXT.filters}>
+			<form
+				className="flex flex-wrap items-end gap-4"
+				aria-label={TEXT.filters}
+				onSubmit={(event) => {
+					event.preventDefault();
+					const q = new FormData(event.currentTarget).get("q");
+					navigate({
+						search: (prev) => ({
+							...prev,
+							q: typeof q === "string" && q.trim() ? q.trim() : undefined,
+							page: undefined,
+						}),
+					});
+				}}
+			>
+				<div className="space-y-1.5">
+					<Label htmlFor="filter-search">{TEXT.search}</Label>
+					<div className="flex gap-2">
+						<Input
+							ref={searchField}
+							id="filter-search"
+							name="q"
+							type="search"
+							defaultValue={filters.q ?? ""}
+							placeholder={TEXT.searchHint}
+							maxLength={MAX_FINDINGS_SEARCH}
+							autoComplete="off"
+							className="w-48 sm:w-64"
+						/>
+						<Button type="submit" variant="outline" size="sm" className="h-9">
+							{TEXT.searchGo}
+						</Button>
+					</div>
+				</div>
 				<Filter
 					label={TEXT.severity}
 					value={filters.severity ?? ""}
@@ -238,14 +289,14 @@ function FindingsPage() {
 					}
 				/>
 			</form>
-			{page.findings.length === 0 ? (
+			{page.groups.length === 0 ? (
 				<Notice title={status === "open" && !filtered ? TEXT.noOpen : TEXT.noMatch}>
 					{status === "open" && !filtered ? TEXT.noOpenHint : TEXT.noMatchHint}
 				</Notice>
 			) : (
 				<>
 					<p className="text-sm text-muted-foreground">
-						{page.total > page.findings.length
+						{page.total > page.groups.length
 							? TEXT.showing(formatNumber(first), formatNumber(last), formatNumber(page.total))
 							: TEXT.count(formatNumber(page.total))}
 					</p>
@@ -253,14 +304,23 @@ function FindingsPage() {
 						<ConnectTrackLine />
 					)}
 					<ul className="divide-y rounded-lg border">
-						{page.findings.map((finding) => (
-							<FindingRow
-								key={finding.id}
-								finding={finding}
-								isNew={isNewSince(finding, seenAt)}
-								track={page.track}
-							/>
-						))}
+						{page.groups.map((group) =>
+							group.members.length === 1 && group.members[0] ? (
+								<FindingRow
+									key={group.members[0].id}
+									finding={group.members[0]}
+									isNew={isNewSince(group.members[0], seenAt)}
+									track={page.track}
+								/>
+							) : (
+								<GroupedFindingRow
+									key={group.key}
+									group={group}
+									seenAt={seenAt}
+									track={page.track}
+								/>
+							),
+						)}
 					</ul>
 					{(hasPrevious || hasNext) && (
 						<nav aria-label={TEXT.pages} className="flex items-center justify-between text-sm">
@@ -294,6 +354,65 @@ function FindingsPage() {
 				</>
 			)}
 		</div>
+	);
+}
+
+/** The same finding of several sites in one row (WEB-328 R4): header once, the sites it is on,
+ * and each site's own row with its actions inside the disclosure. */
+function GroupedFindingRow({
+	group,
+	seenAt,
+	track,
+}: {
+	group: FindingGroupView;
+	seenAt: number;
+	track: TrackStatusView;
+}) {
+	const first = group.members[0] ?? group.members.at(-1);
+	if (!first) return null;
+	const anyNew = group.members.some((member) => isNewSince(member, seenAt));
+	return (
+		<li className="p-4">
+			<details className="group/details">
+				<summary className="cursor-pointer list-none space-y-1 [&::-webkit-details-marker]:hidden">
+					<div className="flex flex-wrap items-center gap-2">
+						<span
+							className={cn(
+								"rounded px-1.5 py-0.5 text-xs font-medium",
+								SEVERITY_STYLE[first.severity],
+							)}
+						>
+							{TEXT.severities[first.severity]}
+						</span>
+						{anyNew && (
+							<span
+								title={TEXT.newHint}
+								className="rounded bg-primary px-1.5 py-0.5 text-xs font-medium text-primary-foreground"
+							>
+								{TEXT.new}
+							</span>
+						)}
+						<p className="wrap-anywhere font-medium">{first.title}</p>
+						<span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+							{TEXT.sites(formatNumber(group.members.length))}
+						</span>
+					</div>
+					<p className="wrap-anywhere text-sm text-muted-foreground">
+						{group.members.map((member) => member.subject).join(", ")}
+					</p>
+				</summary>
+				<ul className="mt-2 divide-y rounded-md border">
+					{group.members.map((member) => (
+						<FindingRow
+							key={member.id}
+							finding={member}
+							isNew={isNewSince(member, seenAt)}
+							track={track}
+						/>
+					))}
+				</ul>
+			</details>
+		</li>
 	);
 }
 

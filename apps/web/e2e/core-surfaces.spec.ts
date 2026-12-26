@@ -72,6 +72,43 @@ test("the findings page lists the seeded findings", async ({ page }) => {
 	await expect(page.getByText("E2E finding: minor cipher note")).toBeVisible();
 });
 
+test("the search field on the findings page follows a search made with Ctrl K", async ({
+	page,
+}) => {
+	await page.goto(`/${slug}/findings`);
+	await waitForHydration(page);
+	const field = page.getByRole("searchbox", { name: "Search" });
+	await field.fill("cipher");
+	await field.press("Enter");
+	await expect(page).toHaveURL(/q=cipher/);
+	await expect(field, "the keyboard stays in the field").toBeFocused();
+
+	await page.keyboard.press("Control+k");
+	await page.getByRole("dialog", { name: "Search" }).getByRole("combobox").fill("insecure_tls");
+	await page.keyboard.press("Enter");
+	await expect(page.getByText("E2E finding: TLS 1.0 still on")).toBeVisible();
+	await expect(page.getByText("E2E finding: minor cipher note")).toHaveCount(0);
+	await expect(field).toHaveValue("insecure_tls");
+
+	// Back in the browser is a search as well.
+	await page.goBack();
+	await expect(page.getByText("E2E finding: minor cipher note")).toBeVisible();
+	await expect(field).toHaveValue("cipher");
+});
+
+test("Ctrl K says that it searches the start of a text that is too long", async ({ page }) => {
+	await page.goto(`/${slug}/findings`);
+	await waitForHydration(page);
+	await page.keyboard.press("Control+k");
+	const search = page.getByRole("dialog", { name: "Search" });
+	await search.getByRole("combobox").fill("x".repeat(201));
+	await search
+		.getByRole("option", { name: "Search findings for the first 200 characters of this text" })
+		.click();
+	await expect(page.getByRole("searchbox", { name: "Search" })).toHaveValue("x".repeat(200));
+	await expect(page.getByText("No findings match.")).toBeVisible();
+});
+
 test("the traffic page shows the seeded day counts", async ({ page }) => {
 	const response = await page.goto(`/${slug}/traffic`, { waitUntil: "load" });
 	await waitForHydration(page);

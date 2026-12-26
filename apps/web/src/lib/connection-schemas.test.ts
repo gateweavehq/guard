@@ -14,6 +14,7 @@ import {
 	MAX_DISMISS_REASON,
 	SEVERITIES,
 	SOURCES,
+	searchableText,
 } from "./connection-schemas";
 
 describe("what pages and the database agree on", () => {
@@ -73,6 +74,17 @@ describe("ConnectionAction", () => {
 				name: "n".repeat(101),
 			}).success,
 		).toBe(false);
+	});
+});
+
+describe("searchableText", () => {
+	it("keeps what the filter takes, and cuts no character in two", () => {
+		expect(searchableText("tls")).toBe("tls");
+		const cut = searchableText(`${"x".repeat(199)}😀 and more`);
+		expect(cut).toBe("x".repeat(199));
+		for (const text of [cut, searchableText("x".repeat(500))]) {
+			expect(v.parse(FindingFilters, { q: text }).q).toBe(text);
+		}
 	});
 });
 

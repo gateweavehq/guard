@@ -33,7 +33,7 @@ fails").
 | `apps/web`        | The Worker: TanStack Start UI, Better Auth, rate limiting, email, D1      |
 | `packages/scan`   | What scans read: Security Insights, zone traffic, GitHub, lockfiles, OSV  |
 | `docs/`           | Architecture and self-hosting                                             |
-| `scripts/`        | Repository tooling (`doctor`, `update-copy`) and its tests                |
+| `scripts/`        | Repository tooling (`doctor`, `shared-parts`, …) and its tests            |
 | `.claude/skills/` | Step-by-step playbooks for recurring tasks (plain Markdown, any agent)    |
 | `wrangler.jsonc`  | The Worker's config, at the root because the Deploy button reads it there |
 
@@ -50,7 +50,7 @@ from the repository root, where the build leaves its pointer next to `wrangler.j
 
 ## Commands
 
-Requirements: Node.js 24 (see `.node-version`; 22+ works) and Bun 1.5. Bun installs packages and runs
+Requirements: Node.js 26 (see `.node-version`; 22+ works) and Bun 1.5. Bun installs packages and runs
 scripts, and the scripts run on Node: see [docs/bun.md](docs/bun.md). Always write `bun run`, since
 `bun build` and `bun test` are commands of Bun's own. Run from the repository root unless noted.
 
@@ -151,7 +151,7 @@ These are load-bearing. Breaking one breaks users' data or security, usually sil
   everything under `apps/web/migrations/` except custom migrations
   (`drizzle-kit generate --custom`, such as `0001_owner_triggers.sql`).
 - Dependencies are pinned to exact versions. Shared ones go in `workspaces.catalog`
-  of the root `package.json`, and a new version must be 14 days old
+  of the root `package.json`, and a new version must be 3 days old
   ([docs/bun.md](docs/bun.md#changing-dependencies)). `drizzle-orm` stays on 0.45 while 1.0 is a release candidate.
   Moving later is its own change: Wrangler reads 1.0's folder per migration through
   `migrations_pattern`, but the names each D1 has recorded and the tests' migration loader would
