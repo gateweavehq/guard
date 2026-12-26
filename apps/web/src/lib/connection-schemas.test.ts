@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import {
 	MAX_CONNECTIONS as DB_MAX_CONNECTIONS,
@@ -6,15 +7,13 @@ import {
 	FINDING_SOURCES,
 	KEPT_SCANS,
 } from "../server/db/connections-schema";
+import { ConnectionAction, FindingAction, tokenField } from "./connection-input";
 import {
-	ConnectionAction,
-	FindingAction,
 	FindingFilters,
 	MAX_CONNECTIONS,
 	MAX_DISMISS_REASON,
 	SEVERITIES,
 	SOURCES,
-	tokenField,
 } from "./connection-schemas";
 
 describe("what pages and the database agree on", () => {
@@ -88,13 +87,13 @@ describe("FindingAction and FindingFilters", () => {
 	});
 
 	it("ignores filters it does not know instead of trusting them", () => {
-		expect(FindingFilters.parse({ severity: "bogus", source: "x", status: "y" })).toEqual({
+		expect(v.parse(FindingFilters, { severity: "bogus", source: "x", status: "y" })).toEqual({
 			severity: undefined,
 			source: undefined,
 			status: undefined,
 		});
 		expect(
-			FindingFilters.parse({
+			v.parse(FindingFilters, {
 				severity: "high",
 				source: "dependency",
 				status: "resolved",
@@ -107,7 +106,7 @@ describe("FindingAction and FindingFilters", () => {
 			page: 2,
 		});
 		for (const page of ["0", "1.5", "tomorrow"]) {
-			expect(FindingFilters.parse({ page }).page).toBeUndefined();
+			expect(v.parse(FindingFilters, { page }).page).toBeUndefined();
 		}
 	});
 });

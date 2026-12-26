@@ -1,7 +1,8 @@
 import { env } from "cloudflare:workers";
 import { eq, inArray } from "drizzle-orm";
 import { isAdminRole } from "../../lib/roles";
-import { TrackAction, type TrackIntegrationView, type TrackPage } from "../../lib/track-schemas";
+import { TrackAction } from "../../lib/track-input";
+import type { TrackIntegrationView, TrackPage } from "../../lib/track-schemas";
 import { currentMember } from "../access";
 import { db } from "../auth";
 import { tokenHint } from "../connections/tokens";

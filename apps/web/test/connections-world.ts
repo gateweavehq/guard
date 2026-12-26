@@ -1,15 +1,15 @@
 import { randomBytes } from "node:crypto";
 import { expect } from "vitest";
+import type { ConnectionActionInput, FindingActionInput } from "../src/lib/connection-input";
 import type {
-	ConnectionActionInput,
 	ConnectionsPage,
 	ConnectionView,
-	FindingActionInput,
 	FindingsPage,
 	ProtectionPage,
 	TrafficPage,
 } from "../src/lib/connection-schemas";
-import type { TrackActionInput, TrackLinkView, TrackPage } from "../src/lib/track-schemas";
+import type { TrackActionInput } from "../src/lib/track-input";
+import type { TrackLinkView, TrackPage } from "../src/lib/track-schemas";
 import { isSealer, sealerFor } from "../src/server/secrets";
 import { createWorkspace, signUp } from "./accounts";
 import { startGuard } from "./guard-worker";

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { domainOf, isDomainName, signUpEntry, signUpNote } from "./sign-up-allow";
+import { domainOf, isDomainName } from "./sign-up-allow";
+import { signUpEntry, signUpNote } from "./sign-up-allow-input";
 
 describe("signUpEntry", () => {
 	it("takes an address in lowercase, trimmed", () => {
