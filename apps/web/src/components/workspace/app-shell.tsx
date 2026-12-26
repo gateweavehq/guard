@@ -1,18 +1,13 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
-	Activity,
 	ArrowLeftRight,
 	ChevronDown,
 	FileText,
 	LogOut,
 	Menu,
-	Plug,
 	Scale,
-	Server,
 	Settings,
 	Shield,
-	ShieldAlert,
-	ShieldCheck,
 	UserPlus,
 	UserRound,
 } from "lucide-react";
@@ -32,21 +27,21 @@ import { legalEntries } from "#/lib/legal";
 import { badgeText, FINDINGS_SEEN_EVENT } from "#/lib/new-findings";
 import { cn } from "#/lib/utils";
 import { isAdminRole, useMyRole, useWorkspace } from "./context";
+import { PAGES, SERVER_PAGE } from "./pages";
+import { SearchButton, SearchIconButton } from "./search-button";
+import { useSearch } from "./use-search";
+
+const loadSearch = () => import("./workspace-search").then((module) => module.WorkspaceSearch);
 
 /** The navigation's words, here so that translating them takes one place. */
 const TEXT = {
-	findings: "Findings",
-	protection: "Protection",
-	traffic: "Traffic",
-	connections: "Connections",
-	settings: "Settings",
-	server: "Server",
 	newFindings: (count: number) => `${count} new ${count === 1 ? "finding" : "findings"}`,
 };
 
 export function AppShell({ children }: { children: ReactNode }) {
 	const { name } = useWorkspace();
 	const [menuOpen, setMenuOpen] = useState(false);
+	const search = useSearch(loadSearch);
 	const pathname = useRouterState({ select: (state) => state.location.pathname });
 
 	// On small screens the sidebar is an overlay; close it once the user has gone somewhere.
@@ -65,11 +60,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 			)}
 			<aside
 				className={cn(
-					"fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r bg-background transition-transform md:static md:w-60 md:translate-x-0",
-					menuOpen ? "translate-x-0" : "-translate-x-full",
+					"fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r bg-background transition-[translate,visibility] md:static md:w-60 md:translate-x-0",
+					// Out of sight it is also out of reach of the keyboard and a screen reader.
+					menuOpen ? "translate-x-0" : "-translate-x-full max-md:invisible",
 				)}
 			>
-				<Sidebar />
+				<Sidebar
+					onSearch={() => {
+						setMenuOpen(false);
+						search.open();
+					}}
+				/>
 			</aside>
 			<div className="flex min-w-0 flex-1 flex-col">
 				<div className="flex h-12 shrink-0 items-center gap-2 border-b px-2 md:hidden">
@@ -82,9 +83,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 						<Menu />
 					</Button>
 					<span className="truncate text-sm font-medium">{name}</span>
+					<SearchIconButton onClick={search.open} />
 				</div>
 				<main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
 			</div>
+			{search.dialog}
 		</div>
 	);
 }
@@ -125,7 +128,7 @@ function useNewFindings(slug: string): number {
 	return count;
 }
 
-function Sidebar() {
+function Sidebar({ onSearch }: { onSearch: () => void }) {
 	const { slug, user, ownsServer } = useWorkspace();
 	const newFindings = useNewFindings(slug);
 
@@ -134,72 +137,31 @@ function Sidebar() {
 			<div className="p-2">
 				<WorkspaceMenu />
 			</div>
+			<div className="px-2 pb-0.5">
+				<SearchButton onClick={onSearch} className={cn(navLink, "w-full")} />
+			</div>
 			<nav aria-label="Workspace" className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2">
-				<Link
-					to="/$workspace/findings"
-					params={{ workspace: slug }}
-					className={navLink}
-					activeProps={{ className: activeNavLink }}
-				>
-					<ShieldAlert className="size-4" />
-					{TEXT.findings}
-					{newFindings > 0 && (
-						<span
-							className="ml-auto rounded-full bg-primary px-1.5 text-xs font-medium tabular-nums text-primary-foreground"
-							title={TEXT.newFindings(newFindings)}
-						>
-							<span aria-hidden="true">{badgeText(newFindings)}</span>
-							<span className="sr-only">{TEXT.newFindings(newFindings)}</span>
-						</span>
-					)}
-				</Link>
-				<Link
-					to="/$workspace/protection"
-					params={{ workspace: slug }}
-					className={navLink}
-					activeProps={{ className: activeNavLink }}
-				>
-					<ShieldCheck className="size-4" />
-					{TEXT.protection}
-				</Link>
-				<Link
-					to="/$workspace/traffic"
-					params={{ workspace: slug }}
-					className={navLink}
-					activeProps={{ className: activeNavLink }}
-				>
-					<Activity className="size-4" />
-					{TEXT.traffic}
-				</Link>
-				<Link
-					to="/$workspace/connections"
-					params={{ workspace: slug }}
-					className={navLink}
-					activeProps={{ className: activeNavLink }}
-				>
-					<Plug className="size-4" />
-					{TEXT.connections}
-				</Link>
-				<Link
-					to="/$workspace/settings"
-					params={{ workspace: slug }}
-					className={navLink}
-					activeProps={{ className: activeNavLink }}
-				>
-					<Settings className="size-4" />
-					{TEXT.settings}
-				</Link>
-				{ownsServer && (
+				{[...PAGES, ...(ownsServer ? [SERVER_PAGE] : [])].map(({ to, label, icon: Icon }) => (
 					<Link
-						to="/$workspace/server"
+						key={to}
+						to={to}
 						params={{ workspace: slug }}
 						className={navLink}
 						activeProps={{ className: activeNavLink }}
 					>
-						<Server className="size-4" />
-						{TEXT.server}
+						<Icon className="size-4" />
+						{label}
+						{to === "/$workspace/findings" && newFindings > 0 && (
+							<span
+								className="ml-auto rounded-full bg-primary px-1.5 text-xs font-medium tabular-nums text-primary-foreground"
+								title={TEXT.newFindings(newFindings)}
+							>
+								<span aria-hidden="true">{badgeText(newFindings)}</span>
+								<span className="sr-only">{TEXT.newFindings(newFindings)}</span>
+							</span>
+						)}
 					</Link>
-				)}
+				))}
 			</nav>
 			<div className="flex items-center gap-2 border-t p-3">
 				<MemberAvatar member={user} className="size-6" />
