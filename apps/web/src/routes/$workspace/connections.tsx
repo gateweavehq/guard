@@ -2,6 +2,7 @@ import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-rout
 import { type FormEvent, type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { LiveButton } from "#/components/live-button";
+import { RelativeTime } from "#/components/time";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
@@ -19,7 +20,7 @@ import {
 	MAX_CONNECTIONS,
 	MAX_NAME,
 } from "#/lib/connections";
-import { formatDateTime, formatRelative } from "#/lib/dates";
+import { formatDateTime } from "#/lib/dates";
 import { formatNumber } from "#/lib/numbers";
 
 /** Everything this screen says, in one place, so it can be translated without hunting for it. */
@@ -366,13 +367,11 @@ function ConnectionRow({
 				{dnssecProblem && <p className="text-muted-foreground">{dnssecProblem}</p>}
 				<p className="text-muted-foreground">
 					{connection.lastScanAt !== null && (
-						<span title={formatDateTime(connection.lastScanAt)}>
-							{TEXT.scanned(formatRelative(connection.lastScanAt))} ·{" "}
-						</span>
+						<>
+							<RelativeTime at={connection.lastScanAt} words={TEXT.scanned} /> ·{" "}
+						</>
 					)}
-					<span title={formatDateTime(connection.nextScanAt)}>
-						{TEXT.next(formatRelative(connection.nextScanAt))}
-					</span>
+					<RelativeTime at={connection.nextScanAt} words={TEXT.next} />
 					{" · "}
 					<Link to="/$workspace/findings" params={{ workspace: slug }} className="underline">
 						{TEXT.openFindings(connection.openFindings, formatNumber(connection.openFindings))}

@@ -2,11 +2,11 @@ import { createFileRoute, notFound, useRouter } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 import { LiveButton } from "#/components/live-button";
+import { RelativeTime } from "#/components/time";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { ConfirmDialog } from "#/components/workspace/confirm-dialog";
 import { isAdminRole, useMyRole, useWorkspace } from "#/components/workspace/context";
-import { formatRelative } from "#/lib/dates";
 import {
 	changeTrack,
 	getTrack,
@@ -37,7 +37,7 @@ const TEXT = {
 		"Connecting again replaces this key. The old source stays in Track until you delete it there.",
 	failed: "Track was not connected",
 	sourceSaved: "Source key saved.",
-	lastAnswer: (answer: string, time: string) => `Last answer: ${answer} · ${time}`,
+	lastAnswer: (answer: string) => (when: string) => `Last answer: ${answer} · ${when}`,
 	awaiting: "Waiting for a finding to report.",
 	memberSource: "This workspace reports findings automatically to Track.",
 	disconnect: "Stop reporting",
@@ -256,9 +256,14 @@ function SourceForm({ row, address }: { row: SourceView; address: string | null 
 			{row.keyHint && (
 				<p>
 					{TEXT.connected(row.keyHint)} ·{" "}
-					{row.lastAnswer && row.answeredAt
-						? TEXT.lastAnswer(sourceAnswerText(row.lastAnswer), formatRelative(row.answeredAt))
-						: TEXT.awaiting}
+					{row.lastAnswer && row.answeredAt ? (
+						<RelativeTime
+							at={row.answeredAt}
+							words={TEXT.lastAnswer(sourceAnswerText(row.lastAnswer))}
+						/>
+					) : (
+						TEXT.awaiting
+					)}
 				</p>
 			)}
 			{row.stopped && <p role="alert">{TEXT.stopped}</p>}
@@ -351,9 +356,12 @@ function TrackForm({ integration }: { integration: TrackIntegrationView | null }
 					<div className="space-y-1 text-sm text-muted-foreground">
 						<p>
 							{integration.keyHint ? TEXT.connected(integration.keyHint) : ""}
-							{integration.lastCheckAt
-								? ` · ${TEXT.checked(formatRelative(integration.lastCheckAt))}`
-								: ""}
+							{integration.lastCheckAt && (
+								<>
+									{" · "}
+									<RelativeTime at={integration.lastCheckAt} words={TEXT.checked} />
+								</>
+							)}
 						</p>
 						{problem && (
 							<p role="alert" className="text-destructive">
