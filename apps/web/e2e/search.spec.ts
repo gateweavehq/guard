@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "./fixtures";
-import { startWorkspace, waitForHydration } from "./helpers";
+import { startWorkspace, waitForAnimations, waitForHydration } from "./helpers";
 
 test("Ctrl K goes to pages and settings, and takes any other text to the findings", async ({
 	page,
@@ -13,6 +13,7 @@ test("Ctrl K goes to pages and settings, and takes any other text to the finding
 
 	await page.keyboard.press("Control+k");
 	await expect(box).toBeFocused();
+	await waitForAnimations(search);
 	const { violations } = await new AxeBuilder({ page })
 		.include('[role="dialog"]')
 		.withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])

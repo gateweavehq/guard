@@ -1,4 +1,12 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+
+/** Focus can arrive while a dialog's text still blends with the backdrop. */
+export async function waitForAnimations(surface: Locator): Promise<void> {
+	await surface.evaluate(async (element) => {
+		const animations = element.getAnimations({ subtree: true });
+		await Promise.all(animations.map((animation) => animation.finished));
+	});
+}
 
 /**
  * Waits until React has taken over a server-rendered page. Before that, a click on a submit
