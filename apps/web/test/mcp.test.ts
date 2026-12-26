@@ -457,7 +457,9 @@ describe("an assistant of an owner", () => {
 		const all = listed(await callAs(owner.client, "list_findings", { workspace: world.slug }));
 		expect(all.total).toBe(page.total);
 		expect(all.total).toBe(6);
-		expect(all.findings.map((one) => one.id)).toEqual(page.findings.map((one) => one.id));
+		expect(all.findings.map((one) => one.id)).toEqual(
+			page.groups.flatMap((one) => one.members).map((one) => one.id),
+		);
 		expect(all.findings.map((one) => one.severity)).toEqual([
 			"critical",
 			"critical",
@@ -687,7 +689,7 @@ describe("an assistant of an owner", () => {
 		expect(result.structuredContent).toEqual({ id: target?.id, status: "dismissed" });
 
 		const page = (await world.findings("status=dismissed")).body;
-		expect(page.findings).toMatchObject([
+		expect(page.groups.flatMap((one) => one.members)).toMatchObject([
 			{ id: target?.id, dismissReason: "SPF is set at the registrar" },
 		]);
 		const detail = await callAs(owner.client, "get_finding", {

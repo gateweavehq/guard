@@ -143,11 +143,6 @@ function parse<Shape>(schema: z.ZodType<Shape>, raw: unknown): Shape {
 
 export const PAGE_SIZE = 50;
 
-/** `%`, `_` and `\` mean something to LIKE. */
-function likeOf(text: string) {
-	return `%${text.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
-}
-
 /** A domain entry's account is one at exactly that domain, which is the part from the last `@`. */
 const DOMAIN_OF_EMAIL = sql`substr(lower(user.email), length(rtrim(lower(user.email), replace(lower(user.email), '@', ''))))`;
 
@@ -184,8 +179,9 @@ export function deploymentPlugin({ db, hasProvider }: DeploymentConfig) {
 						}),
 						ctx.query ?? {},
 					);
+					// instr, not LIKE: D1 refuses a pattern over 50 bytes, and the text means itself, not % or _.
 					const matching = q
-						? sql`(${allow.entry} LIKE ${likeOf(q)} ESCAPE '\\' OR coalesce(${allow.note}, '') LIKE ${likeOf(q)} ESCAPE '\\')`
+						? sql`(instr(lower(${allow.entry}), lower(${q})) > 0 or instr(lower(coalesce(${allow.note}, '')), lower(${q})) > 0)`
 						: sql`1`;
 					const [settings, total, found, rows] = await Promise.all([
 						db

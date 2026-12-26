@@ -123,12 +123,20 @@ class FakeWorkspace implements WorkspaceAccess {
 	items = [1, 2, 3, 4, 5].map((n) => finding(n));
 	constructor(readonly role: MemberRole) {}
 
+	customGroups: { key: string; members: FindingView[] }[] | null = null;
 	async findings(filters: object, window: FindingsWindow) {
 		this.askedFor = { filters, window };
 		const from = window.offset ?? 0;
+		// One group per finding here unless a test seeds its own: the cursor math the tool makes
+		// of groups is what is tested.
+		const source =
+			this.customGroups ??
+			this.items.map((one) => ({ key: one.id, members: [one] as FindingView[] }));
+		const groups = source.slice(from, from + (window.limit ?? 500));
 		return {
-			total: this.items.length,
-			findings: this.items.slice(from, from + (window.limit ?? 500)) as FindingView[],
+			total: source.length,
+			members: source.reduce((count, group) => count + group.members.length, 0),
+			groups,
 		};
 	}
 	async finding(id: string) {
@@ -377,6 +385,43 @@ describe("Guard MCP tools", () => {
 
 			await call("list_findings", { workspace: "acme" });
 			expect(workspace.askedFor?.window.limit).toBe(50);
+		});
+
+		it("counts findings and groups apart, and never splits a group over two answers", async () => {
+			workspace.customGroups = [
+				{
+					key: "first",
+					members: [1, 2, 3].map((n) => ({ ...finding(n), subject: `site-${n}.example.com` })),
+				},
+				{
+					key: "second",
+					members: [4, 5].map((n) => ({ ...finding(n), subject: `site-${n}.example.com` })),
+				},
+			];
+			const first = (await call("list_findings", { workspace: "acme", limit: 1 }))
+				.structuredContent as {
+				total: number;
+				groups: number;
+				nextCursor: string;
+				findings: { id: string; subject: string }[];
+			};
+			// total counts findings as before, groups counts groups; the first group comes complete.
+			expect(first.total).toBe(5);
+			expect(first.groups).toBe(2);
+			expect(first.findings.map((one) => one.subject)).toEqual([
+				"site-1.example.com",
+				"site-2.example.com",
+				"site-3.example.com",
+			]);
+			expect(first.nextCursor).toBe("o1");
+			const second = (
+				await call("list_findings", { workspace: "acme", limit: 1, cursor: first.nextCursor })
+			).structuredContent as { nextCursor: string | null; findings: { subject: string }[] };
+			expect(second.findings.map((one) => one.subject)).toEqual([
+				"site-4.example.com",
+				"site-5.example.com",
+			]);
+			expect(second.nextCursor).toBeNull();
 		});
 
 		it("refuses a limit over 200, a cursor it did not make and a connection it does not know", async () => {
