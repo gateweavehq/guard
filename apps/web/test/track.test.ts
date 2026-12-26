@@ -57,7 +57,9 @@ async function startFiling(labels = ["security", "agent"]) {
 }
 
 async function findingOf(world: World, kind: string, person = world.owner) {
-	const found = (await world.findings("", person)).body.findings.find((one) => one.kind === kind);
+	const found = (await world.findings("", person)).body.groups
+		.flatMap((one) => one.members)
+		.find((one) => one.kind === kind);
 	if (!found) throw new Error(`no finding of kind ${kind}`);
 	return found;
 }
@@ -531,7 +533,9 @@ describe("filing a finding in Track", () => {
 		await world.changeTrack(world.owner, { action: "remove" });
 		const page = (await world.findings()).body;
 		expect(page.track).toEqual({ configured: false, canAskFix: false });
-		expect(page.findings.find((one) => one.id === finding.id)?.track).toMatchObject({
+		expect(
+			page.groups.flatMap((one) => one.members).find((one) => one.id === finding.id)?.track,
+		).toMatchObject({
 			state: "filed",
 			key: "DEMO-1",
 		});

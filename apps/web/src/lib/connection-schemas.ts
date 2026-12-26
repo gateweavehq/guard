@@ -37,6 +37,8 @@ export const FindingFilters = v.object({
 	severity: optionalOrDropped(v.picklist(["critical", "high", "moderate", "low", "unknown"])),
 	source: optionalOrDropped(v.picklist(SOURCES)),
 	status: optionalOrDropped(v.picklist(["open", "resolved", "dismissed"])),
+	/** Text the title, site or kind has to contain, case aside (WEB-328 R4). */
+	q: optionalOrDropped(v.pipe(v.string(), v.maxLength(200))),
 	page: optionalOrDropped(
 		v.pipe(v.any(), v.transform(Number), v.number(), v.safeInteger(), v.minValue(1)),
 	),
@@ -121,11 +123,25 @@ export interface FindingView {
 	track: TrackLinkView | null;
 }
 
+/**
+ * One finding as the Findings page shows it: the same problem of several sites in one row
+ * (WEB-328 R4). Two rows are the same finding when their source, kind, title and severity agree:
+ * an insight's class is the same problem on every zone, and an advisory the same one in every
+ * repository. What differs is the site (`subject`), the connection and the times, which the row
+ * lists per member.
+ */
+export interface FindingGroupView {
+	/** What makes its members the same finding, for keys. */
+	key: string;
+	members: FindingView[];
+}
+
 export interface FindingsPage {
 	/** Whether the workspace has any connection, which is what tells "nothing yet" from "all clear". */
 	hasConnections: boolean;
-	findings: FindingView[];
-	/** How many findings match, which may be more than are listed. */
+	/** The page's rows: the same finding of several sites grouped into one (WEB-328 R4). */
+	groups: FindingGroupView[];
+	/** How many groups match, which may be more than are listed. */
 	total: number;
 	/** The page listed, moved back to the last available one when the asked page no longer exists. */
 	page: number;

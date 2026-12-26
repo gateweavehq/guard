@@ -576,7 +576,9 @@ describe("the spike finding", () => {
 		);
 		expect(found?.resolved_at).toBeNull();
 		const listed = await world.findings();
-		expect(listed.body.findings.map((one) => one.kind)).toContain("waf_spike");
+		expect(listed.body.groups.flatMap((one) => one.members).map((one) => one.kind)).toContain(
+			"waf_spike",
+		);
 
 		// The next scan, a day on, with another spiking day: the same finding, not a second.
 		await rollForward(world, connection.id);
@@ -597,9 +599,9 @@ describe("the spike finding", () => {
 		const resolved = await spikeOf(world, connection.id);
 		expect(resolved).toHaveLength(1);
 		expect(resolved[0]?.resolved_at).not.toBeNull();
-		expect((await world.findings()).body.findings.map((one) => one.kind)).not.toContain(
-			"waf_spike",
-		);
+		expect(
+			(await world.findings()).body.groups.flatMap((one) => one.members).map((one) => one.kind),
+		).not.toContain("waf_spike");
 	});
 
 	it("needs 3 stored days before it, 500 mitigated requests, and more than 5 times the median", async () => {

@@ -8,6 +8,7 @@ import {
 	type FindingsPage,
 	type FindingView,
 } from "../../lib/connection-schemas";
+import { groupFindings } from "../../lib/finding-groups";
 import { isAdminRole } from "../../lib/roles";
 import type { TrackLinkView } from "../../lib/track-schemas";
 import { type Acting, currentMember } from "../access";
@@ -85,16 +86,16 @@ export async function findingsOf(
 		window.connectionId ? eq(finding.connectionId, window.connectionId) : undefined,
 		window.kind ? eq(finding.kind, window.kind) : undefined,
 		window.newOnly ? gt(finding.raisedAt, seenAt) : undefined,
+		// instr, not LIKE: D1 refuses a pattern over 50 bytes, and the text means itself, not % or _.
+		filters.q
+			? sql`(instr(lower(${finding.title}), lower(${filters.q})) > 0
+				or instr(lower(${finding.subject}), lower(${filters.q})) > 0
+				or instr(lower(${finding.kind}), lower(${filters.q})) > 0)`
+			: undefined,
 	);
 
-	const countRows = await db.select({ n: count() }).from(finding).where(where).get();
-	const total = countRows?.n ?? 0;
-	const page =
-		window.offset === undefined
-			? Math.min(filters.page ?? 1, Math.max(1, Math.ceil(total / MAX_LISTED_FINDINGS)))
-			: Math.floor((window.offset ?? 0) / MAX_LISTED_FINDINGS) + 1;
-	const offset = window.offset ?? (page - 1) * MAX_LISTED_FINDINGS;
-
+	// Every matching row, grouped below: a group can only be counted when all its members are
+	// read, and they are few enough for one read (the most a busy workspace raises is hundreds).
 	const [rows, connections, integration] = await Promise.all([
 		db
 			.select({
@@ -130,8 +131,6 @@ export async function findingsOf(
 				sql`${finding.firstSeenAt} DESC`,
 				finding.id,
 			)
-			.limit(window.limit ?? MAX_LISTED_FINDINGS)
-			.offset(offset)
 			.all(),
 		db
 			.select({ n: count() })
@@ -145,6 +144,44 @@ export async function findingsOf(
 			.get(),
 	]);
 
+	const views = rows.map(
+		({
+			resolvedAt,
+			dismissedAt,
+			trackState,
+			trackIssueKey,
+			trackIssueUrl,
+			fixRequestedAt,
+			...row
+		}): FindingView => ({
+			...row,
+			...remediationOf(row),
+			track:
+				trackState || trackIssueUrl
+					? {
+							state: trackState ?? "filed",
+							key: trackIssueKey,
+							url: trackIssueUrl,
+							fixRequested: fixRequestedAt !== null,
+						}
+					: null,
+			firstSeenAt: row.firstSeenAt.getTime(),
+			lastSeenAt: row.lastSeenAt.getTime(),
+			raisedAt: row.raisedAt,
+			status: statusOf({ resolvedAt, dismissedAt }),
+		}),
+	);
+
+	// The same finding of several sites is one row (WEB-328 R4): the page counts and pages groups.
+	const all = groupFindings(views);
+	const total = all.length;
+	const page =
+		window.offset === undefined
+			? Math.min(filters.page ?? 1, Math.max(1, Math.ceil(total / MAX_LISTED_FINDINGS)))
+			: Math.floor((window.offset ?? 0) / MAX_LISTED_FINDINGS) + 1;
+	const offset = window.offset ?? (page - 1) * MAX_LISTED_FINDINGS;
+	const groups = all.slice(offset, offset + (window.limit ?? MAX_LISTED_FINDINGS));
+
 	return {
 		hasConnections: (connections?.n ?? 0) > 0,
 		total,
@@ -156,33 +193,7 @@ export async function findingsOf(
 			configured: !!integration && !integration.sourceMode,
 			canAskFix: Boolean(integration?.fixLabel),
 		},
-		findings: rows.map(
-			({
-				resolvedAt,
-				dismissedAt,
-				trackState,
-				trackIssueKey,
-				trackIssueUrl,
-				fixRequestedAt,
-				...row
-			}): FindingView => ({
-				...row,
-				...remediationOf(row),
-				track:
-					trackState || trackIssueUrl
-						? {
-								state: trackState ?? "filed",
-								key: trackIssueKey,
-								url: trackIssueUrl,
-								fixRequested: fixRequestedAt !== null,
-							}
-						: null,
-				firstSeenAt: row.firstSeenAt.getTime(),
-				lastSeenAt: row.lastSeenAt.getTime(),
-				raisedAt: row.raisedAt,
-				status: statusOf({ resolvedAt, dismissedAt }),
-			}),
-		),
+		groups,
 	};
 }
 

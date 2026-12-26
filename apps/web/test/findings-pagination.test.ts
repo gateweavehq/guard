@@ -45,13 +45,15 @@ describe("paging findings", () => {
 	it("reaches findings past the first 500", async () => {
 		const first = (await world.findings()).body;
 		expect(first.total).toBe(ROWS);
-		expect(first.findings).toHaveLength(500);
-		expect(first.findings.some((finding) => finding.title === "Finding 0")).toBe(false);
+		expect(first.groups.flatMap((one) => one.members)).toHaveLength(500);
+		expect(
+			first.groups.flatMap((one) => one.members).some((finding) => finding.title === "Finding 0"),
+		).toBe(false);
 
 		const second = (await world.findings("page=2")).body;
 		expect(second.total).toBe(ROWS);
-		expect(second.findings).toHaveLength(1);
-		expect(second.findings[0]?.title).toBe("Finding 0");
+		expect(second.groups.flatMap((one) => one.members)).toHaveLength(1);
+		expect(second.groups.flatMap((one) => one.members)[0]?.title).toBe("Finding 0");
 		expect(second.seenAt).toBe(first.seenAt);
 
 		const firstPage = await world.page(`/${world.slug}/findings`);
@@ -74,7 +76,7 @@ describe("paging findings", () => {
 
 	it("normalizes a page emptied by an ordinary dismissal, retaining the filters", async () => {
 		const before = (await world.findings("page=2")).body;
-		const only = before.findings[0];
+		const only = before.groups.flatMap((one) => one.members)[0];
 		expect(only?.title).toBe("Finding 0");
 		const dismissed = await world.changeFinding(world.owner, {
 			action: "dismiss",
@@ -86,7 +88,7 @@ describe("paging findings", () => {
 		const normalized = (await world.findings("severity=low&page=2")).body;
 		expect(normalized.total).toBe(ROWS - 1);
 		expect(normalized.page).toBe(1);
-		expect(normalized.findings).toHaveLength(500);
+		expect(normalized.groups.flatMap((one) => one.members)).toHaveLength(500);
 
 		const page = await world.page(`/${world.slug}/findings?severity=low&page=2`);
 		expect(page.status).toBe(200);

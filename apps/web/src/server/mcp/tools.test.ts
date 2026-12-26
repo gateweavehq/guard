@@ -126,9 +126,14 @@ class FakeWorkspace implements WorkspaceAccess {
 	async findings(filters: object, window: FindingsWindow) {
 		this.askedFor = { filters, window };
 		const from = window.offset ?? 0;
+		// One group per finding here: the cursor math the tool makes of groups is what is tested.
+		const groups = this.items.slice(from, from + (window.limit ?? 500)).map((one) => ({
+			key: one.id,
+			members: [one] as FindingView[],
+		}));
 		return {
 			total: this.items.length,
-			findings: this.items.slice(from, from + (window.limit ?? 500)) as FindingView[],
+			groups,
 		};
 	}
 	async finding(id: string) {
