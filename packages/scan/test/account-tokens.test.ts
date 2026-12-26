@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import { accountTokenRecord, listAccountTokens } from "../src/account-tokens";
 import { UpstreamError } from "../src/errors";
@@ -90,7 +91,7 @@ describe("listAccountTokens", () => {
 	it("drops every field but the five it needs at the boundary itself", () => {
 		// Held to the parsed object, not to what the list makes of it: a schema that let `policies`,
 		// `condition` or the creator's email through would fail here even if nothing used them yet.
-		const parsed = accountTokenRecord.parse(record("t1", { expires_on: null }));
+		const parsed = v.parse(accountTokenRecord, record("t1", { expires_on: null }));
 		expect(Object.keys(parsed).sort()).toEqual([
 			"expires_on",
 			"id",

@@ -3,7 +3,8 @@ import { createAuthEndpoint, NO_STORE_HEADERS } from "better-auth/api";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import { and, eq } from "drizzle-orm";
 import { decodeJwt, errors, jwtVerify } from "jose";
-import { z } from "zod";
+import * as v from "valibot";
+import { expected, fieldObject, lengthError } from "../../lib/input-validation";
 import type { Database } from "../db";
 import { schema } from "../db";
 
@@ -95,7 +96,18 @@ function backchannelLogout(db: Database) {
 				"/backchannel-logout/:id",
 				{
 					method: "POST",
-					body: z.object({ logout_token: z.string().max(MAX_LOGOUT_TOKEN_LENGTH).optional() }),
+					body: v.pipe(
+						v.unknown(),
+						v.check((value) => !Array.isArray(value), expected("object")),
+						fieldObject({
+							logout_token: v.optional(
+								v.pipe(
+									v.string(expected("string")),
+									v.maxLength(MAX_LOGOUT_TOKEN_LENGTH, lengthError),
+								),
+							),
+						}),
+					),
 					metadata: { allowedMediaTypes: ["application/x-www-form-urlencoded"] },
 				},
 				async (ctx) => {
@@ -129,7 +141,7 @@ function backchannelLogout(db: Database) {
 							clockTolerance: LOGOUT_TOKEN_CLOCK_TOLERANCE,
 						});
 						if (!isLogoutType(protectedHeader.typ)) return answer(400);
-						claims = logoutClaims.parse(payload);
+						claims = v.parse(logoutClaims, payload);
 					} catch (error) {
 						// The reason only, never the token.
 						if (keysOutOfReach(error)) {
@@ -184,17 +196,24 @@ const LOGOUT_TOKEN_CLOCK_TOLERANCE = "30 seconds";
 
 const LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout";
 
-const logoutClaims = z
-	.object({
-		sub: z.string().min(1).optional(),
-		sid: z.string().min(1).optional(),
-		events: z.object({ [LOGOUT_EVENT]: z.looseObject({}) }),
+const logoutClaims = v.pipe(
+	v.object({
+		sub: v.optional(v.pipe(v.string(), v.minLength(1))),
+		sid: v.optional(v.pipe(v.string(), v.minLength(1))),
+		events: v.object({
+			[LOGOUT_EVENT]: v.pipe(
+				v.unknown(),
+				v.check((value) => !Array.isArray(value)),
+				v.looseObject({}),
+			),
+		}),
 		// Which, with `events`, keeps an ID token from passing as a logout token.
-		nonce: z.never().optional(),
-	})
-	.refine((claims) => claims.sub || claims.sid);
+		nonce: v.optional(v.never()),
+	}),
+	v.check((claims) => Boolean(claims.sub || claims.sid)),
+);
 
-type LogoutClaims = z.infer<typeof logoutClaims>;
+type LogoutClaims = v.InferOutput<typeof logoutClaims>;
 
 /** The specification only recommends the type, so a token may leave it out but not contradict it. */
 function isLogoutType(typ: string | undefined) {
@@ -216,7 +235,7 @@ function keysOutOfReach(error: unknown) {
 			error instanceof errors.JWKSInvalid
 		);
 	}
-	return !(error instanceof z.ZodError);
+	return !(error instanceof v.ValiError);
 }
 
 function errorName(error: unknown) {

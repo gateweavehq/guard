@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import * as v from "valibot";
 import { UpstreamError, type UpstreamFailure, type UpstreamService } from "./errors";
 
 export interface FetchOptions {
@@ -79,7 +79,7 @@ export async function send(
 export async function readJson<T>(
 	service: UpstreamService,
 	response: Response,
-	schema: z.ZodType<T>,
+	schema: v.GenericSchema<unknown, T>,
 ): Promise<T> {
 	let body: unknown;
 	try {
@@ -95,12 +95,12 @@ export async function readJson<T>(
 			},
 		);
 	}
-	const parsed = schema.safeParse(body);
+	const parsed = v.safeParse(schema, body);
 	if (!parsed.success) {
 		throw new UpstreamError(service, "invalid_response", `${service} sent an unexpected answer`, {
 			status: response.status,
-			cause: parsed.error,
+			cause: new v.ValiError(parsed.issues),
 		});
 	}
-	return parsed.data;
+	return parsed.output;
 }

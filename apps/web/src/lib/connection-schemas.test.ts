@@ -30,8 +30,8 @@ describe("what pages and the database agree on", () => {
 
 describe("tokenField", () => {
 	it("takes 20 to 400 printable characters with no spaces, trimmed", () => {
-		expect(tokenField.safeParse(`  ${"a".repeat(20)}  `).data).toBe("a".repeat(20));
-		expect(tokenField.safeParse("a".repeat(400)).success).toBe(true);
+		expect(v.parse(tokenField, `  ${"a".repeat(20)}  `)).toBe("a".repeat(20));
+		expect(v.safeParse(tokenField, "a".repeat(400)).success).toBe(true);
 		for (const odd of [
 			"a".repeat(19),
 			"a".repeat(401),
@@ -39,7 +39,7 @@ describe("tokenField", () => {
 			`${"a".repeat(20)}é`,
 			"",
 		]) {
-			expect(tokenField.safeParse(odd).success, odd).toBe(false);
+			expect(v.safeParse(tokenField, odd).success, odd).toBe(false);
 		}
 	});
 });
@@ -49,17 +49,22 @@ describe("ConnectionAction", () => {
 
 	it("lowercases an account id and turns down one that is not 32 hex characters", () => {
 		const id = "023E105F4ECEF8AD9CA31A8372D0C353";
-		const parsed = ConnectionAction.parse({ action: "connect-cloudflare", accountId: id, token });
+		const parsed = v.parse(ConnectionAction, {
+			action: "connect-cloudflare",
+			accountId: id,
+			token,
+		});
 		expect(parsed).toMatchObject({ accountId: id.toLowerCase() });
 		for (const bad of ["", "xyz", id.slice(1), `${id}0`, id.replace("0", "g")]) {
 			expect(
-				ConnectionAction.safeParse({ action: "connect-cloudflare", accountId: bad, token }).success,
+				v.safeParse(ConnectionAction, { action: "connect-cloudflare", accountId: bad, token })
+					.success,
 			).toBe(false);
 		}
 	});
 
 	it("drops an empty name and refuses a long one", () => {
-		const parsed = ConnectionAction.parse({
+		const parsed = v.parse(ConnectionAction, {
 			action: "connect-github",
 			repository: "a/b",
 			token,
@@ -67,7 +72,7 @@ describe("ConnectionAction", () => {
 		});
 		expect("name" in parsed && parsed.name).toBeUndefined();
 		expect(
-			ConnectionAction.safeParse({
+			v.safeParse(ConnectionAction, {
 				action: "connect-github",
 				repository: "a/b",
 				token,
@@ -91,10 +96,12 @@ describe("searchableText", () => {
 describe("FindingAction and FindingFilters", () => {
 	it("needs a reason of at most 200 characters to dismiss", () => {
 		expect(
-			FindingAction.safeParse({ action: "dismiss", id: "x", reason: "a".repeat(200) }).success,
+			v.safeParse(FindingAction, { action: "dismiss", id: "x", reason: "a".repeat(200) }).success,
 		).toBe(true);
 		for (const reason of ["", "  ", "a".repeat(201)]) {
-			expect(FindingAction.safeParse({ action: "dismiss", id: "x", reason }).success).toBe(false);
+			expect(v.safeParse(FindingAction, { action: "dismiss", id: "x", reason }).success).toBe(
+				false,
+			);
 		}
 	});
 

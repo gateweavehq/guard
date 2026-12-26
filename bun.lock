@@ -64,7 +64,7 @@
       "name": "@gateweave/guard-scan",
       "version": "0.0.0",
       "dependencies": {
-        "zod": "catalog:",
+        "valibot": "catalog:",
       },
       "devDependencies": {
         "typescript": "catalog:",

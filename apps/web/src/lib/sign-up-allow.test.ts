@@ -1,16 +1,17 @@
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import { domainOf, isDomainName } from "./sign-up-allow";
 import { signUpEntry, signUpNote } from "./sign-up-allow-input";
 
 describe("signUpEntry", () => {
 	it("takes an address in lowercase, trimmed", () => {
-		expect(signUpEntry.parse("  Ada@Example.COM ")).toBe("ada@example.com");
+		expect(v.parse(signUpEntry, "  Ada@Example.COM ")).toBe("ada@example.com");
 	});
 
 	it("takes a domain with a leading @", () => {
-		expect(signUpEntry.parse("@Example.com")).toBe("@example.com");
-		expect(signUpEntry.parse("@mail.example.co.uk")).toBe("@mail.example.co.uk");
-		expect(signUpEntry.parse("@xn--bcher-kva.example")).toBe("@xn--bcher-kva.example");
+		expect(v.parse(signUpEntry, "@Example.com")).toBe("@example.com");
+		expect(v.parse(signUpEntry, "@mail.example.co.uk")).toBe("@mail.example.co.uk");
+		expect(v.parse(signUpEntry, "@xn--bcher-kva.example")).toBe("@xn--bcher-kva.example");
 	});
 
 	it.each([
@@ -34,27 +35,27 @@ describe("signUpEntry", () => {
 		`@${"a".repeat(64)}.com`,
 		`@${"a.".repeat(130)}com`,
 	])("refuses %j", (entry) => {
-		expect(signUpEntry.safeParse(entry).success).toBe(false);
+		expect(v.safeParse(signUpEntry, entry).success).toBe(false);
 	});
 
 	it("refuses what is not text", () => {
-		expect(signUpEntry.safeParse(undefined).success).toBe(false);
-		expect(signUpEntry.safeParse(7).success).toBe(false);
+		expect(v.safeParse(signUpEntry, undefined).success).toBe(false);
+		expect(v.safeParse(signUpEntry, 7).success).toBe(false);
 	});
 });
 
 describe("signUpNote", () => {
 	it("keeps the owner's words, trimmed, and treats nothing as none", () => {
-		expect(signUpNote.parse("  from the waitlist ")).toBe("from the waitlist");
-		expect(signUpNote.parse("   ")).toBeNull();
-		expect(signUpNote.parse("")).toBeNull();
-		expect(signUpNote.parse(undefined)).toBeNull();
-		expect(signUpNote.parse(null)).toBeNull();
+		expect(v.parse(signUpNote, "  from the waitlist ")).toBe("from the waitlist");
+		expect(v.parse(signUpNote, "   ")).toBeNull();
+		expect(v.parse(signUpNote, "")).toBeNull();
+		expect(v.parse(signUpNote, undefined)).toBeNull();
+		expect(v.parse(signUpNote, null)).toBeNull();
 	});
 
 	it("holds a note to 200 characters", () => {
-		expect(signUpNote.safeParse("x".repeat(200)).success).toBe(true);
-		expect(signUpNote.safeParse("x".repeat(201)).success).toBe(false);
+		expect(v.safeParse(signUpNote, "x".repeat(200)).success).toBe(true);
+		expect(v.safeParse(signUpNote, "x".repeat(201)).success).toBe(false);
 	});
 });
 

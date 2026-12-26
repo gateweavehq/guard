@@ -1,7 +1,8 @@
-import { z } from "zod";
+import * as v from "valibot";
 import { CLOUDFLARE_API, isAccountId } from "./cloudflare";
 import { UpstreamError } from "./errors";
 import { apiBase, type FetchOptions, readJson, send } from "./http";
+import { nonNegativeInteger, offsetTimestamp, positiveInteger } from "./validation";
 
 // The account's own API tokens, read for what they say about their lifetime: one that never
 // expires, or one nobody has used in months, is a key that outlives its purpose. Guard reads them
@@ -34,31 +35,31 @@ export interface AccountToken {
 // A malformed date is not read as a missing one: "missing" means never expires or never used, which
 // would be a finding the account did nothing to earn. It fails the list instead, and the findings
 // already open stay open.
-const time = z.string().datetime({ offset: true }).nullish();
+const time = v.nullish(offsetTimestamp);
 
 /**
- * One token as it crosses the boundary. Only these keys: zod drops the rest, names, policies,
+ * One token as it crosses the boundary. Only these keys: the schema drops the rest, names, policies,
  * conditions, emails and token parts included. Exported for the test that holds it to that.
  */
-export const accountTokenRecord = z.object({
-	id: z.string().min(1).max(64),
+export const accountTokenRecord = v.object({
+	id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
 	// A status Cloudflare adds later is not taken for "disabled", which would close what is open.
-	status: z.enum(["active", "disabled", "expired"]),
+	status: v.picklist(["active", "disabled", "expired"]),
 	issued_on: time,
 	expires_on: time,
 	last_used_on: time,
 });
 
-const tokensResponse = z.object({
-	success: z.literal(true),
-	result: z.array(accountTokenRecord),
+const tokensResponse = v.object({
+	success: v.literal(true),
+	result: v.array(accountTokenRecord),
 	// What the list says of its own size. Without it, a short page cannot be told from the last one.
-	result_info: z.object({
-		per_page: z.number().int().positive(),
-		total_count: z.number().int().nonnegative(),
+	result_info: v.object({
+		per_page: positiveInteger,
+		total_count: nonNegativeInteger,
 		// Checked when present, so a page sent twice, or one that is not what it says, is caught.
-		page: z.number().int().positive().optional(),
-		count: z.number().int().nonnegative().optional(),
+		page: v.optional(positiveInteger),
+		count: v.optional(nonNegativeInteger),
 	}),
 });
 

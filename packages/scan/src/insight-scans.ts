@@ -1,7 +1,8 @@
-import { z } from "zod";
+import * as v from "valibot";
 import { CLOUDFLARE_API, isAccountId } from "./cloudflare";
 import { UpstreamError, type UpstreamFailure } from "./errors";
 import { apiBase, type FetchOptions, readJson, send } from "./http";
+import { nonNegativeInteger } from "./validation";
 
 // Cloudflare's on-demand Security Insights scan. On its own schedule Cloudflare refreshes an
 // account's insights every few days (every 7 on Free), so reading them again right after a fix
@@ -54,21 +55,24 @@ export type InsightScansRead =
 	| ({ readonly state: "ok" } & InsightScans)
 	| { readonly state: "failed"; readonly failure: UpstreamFailure };
 
-const envelope = <T extends z.ZodType>(result: T) => z.object({ success: z.literal(true), result });
+const envelope = <T extends v.GenericSchema>(result: T) =>
+	v.object({ success: v.literal(true), result });
 
-const startResponse = envelope(z.object({ scan_id: z.string().min(1).max(200) }));
+const startResponse = envelope(
+	v.object({ scan_id: v.pipe(v.string(), v.minLength(1), v.maxLength(200)) }),
+);
 
 const scansResponse = envelope(
-	z.object({
-		quota: z.object({
-			used: z.number().int().nonnegative(),
-			available: z.number().int().nonnegative(),
+	v.object({
+		quota: v.object({
+			used: nonNegativeInteger,
+			available: nonNegativeInteger,
 		}),
-		scans: z.array(
-			z.object({
-				scan_id: z.string().min(1).max(200),
-				started_at: z.string(),
-				status: z.string(),
+		scans: v.array(
+			v.object({
+				scan_id: v.pipe(v.string(), v.minLength(1), v.maxLength(200)),
+				started_at: v.string(),
+				status: v.string(),
 			}),
 		),
 	}),

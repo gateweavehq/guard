@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as v from "valibot";
 import { UpstreamError } from "./errors";
 import { apiBase, type FetchOptions, readJson, send } from "./http";
 import type { InstalledPackage } from "./lockfiles";
@@ -64,45 +64,74 @@ export interface Advisory {
 	readonly affected: readonly AffectedPackage[];
 }
 
-const batchResponse = z.object({
-	results: z.array(
-		z.object({
-			vulns: z.array(z.object({ id: z.string(), modified: z.string() })).optional(),
-			next_page_token: z.string().optional(),
-		}),
+const batchResponse = v.object({
+	results: v.array(
+		v.pipe(
+			v.unknown(),
+			v.check((value) => !Array.isArray(value)),
+			v.object({
+				vulns: v.optional(v.array(v.object({ id: v.string(), modified: v.string() }))),
+				next_page_token: v.optional(v.string()),
+			}),
+		),
 	),
 });
 
-const event = z.union([
-	z.object({ introduced: z.string() }),
-	z.object({ fixed: z.string() }),
-	z.object({ last_affected: z.string() }),
-	z.object({ limit: z.string() }),
+const event = v.union([
+	v.object({ introduced: v.string() }),
+	v.object({ fixed: v.string() }),
+	v.object({ last_affected: v.string() }),
+	v.object({ limit: v.string() }),
 ]);
 
-const databaseSpecific = z.object({ severity: z.string().optional() }).optional().catch(undefined);
+const databaseSpecific = v.optional(
+	v.fallback(
+		v.optional(
+			v.pipe(
+				v.unknown(),
+				v.check((value) => !Array.isArray(value)),
+				v.object({ severity: v.optional(v.string()) }),
+			),
+		),
+		undefined,
+	),
+);
 
-const vulnerability = z.object({
-	id: z.string(),
-	summary: z.string().optional(),
-	details: z.string().optional(),
-	aliases: z.array(z.string()).optional(),
-	modified: z.string(),
-	published: z.string().optional(),
-	withdrawn: z.string().optional(),
-	severity: z.array(z.object({ type: z.string(), score: z.string() })).optional(),
-	affected: z
-		.array(
-			z.object({
-				package: z.object({ ecosystem: z.string(), name: z.string() }).optional(),
-				ranges: z
-					.array(z.object({ type: z.string(), events: z.array(event.or(z.object({}))) }))
-					.optional(),
-				versions: z.array(z.string()).optional(),
+const vulnerability = v.object({
+	id: v.string(),
+	summary: v.optional(v.string()),
+	details: v.optional(v.string()),
+	aliases: v.optional(v.array(v.string())),
+	modified: v.string(),
+	published: v.optional(v.string()),
+	withdrawn: v.optional(v.string()),
+	severity: v.optional(v.array(v.object({ type: v.string(), score: v.string() }))),
+	affected: v.optional(
+		v.array(
+			v.object({
+				package: v.optional(v.object({ ecosystem: v.string(), name: v.string() })),
+				ranges: v.optional(
+					v.array(
+						v.object({
+							type: v.string(),
+							events: v.array(
+								v.union([
+									event,
+									v.pipe(
+										v.unknown(),
+										v.check((value) => !Array.isArray(value)),
+										v.object({}),
+									),
+								]),
+							),
+						}),
+					),
+				),
+				versions: v.optional(v.array(v.string())),
 				database_specific: databaseSpecific,
 			}),
-		)
-		.optional(),
+		),
+	),
 	database_specific: databaseSpecific,
 });
 
@@ -174,7 +203,7 @@ export async function queryAdvisories(
 }
 
 /** The advisory's severity in GitHub's four levels, which OSV keeps from GitHub's database. */
-function severityOf(id: string, data: z.infer<typeof vulnerability>): Severity {
+function severityOf(id: string, data: v.InferOutput<typeof vulnerability>): Severity {
 	// The OpenSSF list of malicious packages: anything installed from one is compromised.
 	if (id.startsWith("MAL-")) return "critical";
 	const labels = [
@@ -197,7 +226,7 @@ function severityOf(id: string, data: z.infer<typeof vulnerability>): Severity {
 	return "unknown";
 }
 
-function toAdvisory(data: z.infer<typeof vulnerability>): Advisory {
+function toAdvisory(data: v.InferOutput<typeof vulnerability>): Advisory {
 	const firstLine = data.details?.trim().split("\n", 1)[0]?.trim();
 	return {
 		id: data.id,

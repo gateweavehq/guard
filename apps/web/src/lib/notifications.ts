@@ -1,12 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
-import { z } from "zod";
 import type { NotificationChangeInput } from "./notification-input";
+import { requiredText } from "./server-input";
 
 export * from "./notification-schemas";
 
 /** The signed-in member's notification settings in the workspace, or null when they are not in it. */
 export const getNotifications = createServerFn({ method: "GET" })
-	.validator(z.string().min(1))
+	.validator(requiredText)
 	.handler(async ({ data: slug }) => {
 		const { listNotifications } = await import("#/server/notifications/gateway");
 		return listNotifications(slug);

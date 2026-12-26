@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as v from "valibot";
 import {
 	parseCredentialImpactProjection,
 	parseCredentialImpactSourceProjection,
@@ -7,6 +7,7 @@ import { UpstreamError } from "./errors";
 import { apiBase, type FetchOptions, readJson, retryAfterSeconds, send } from "./http";
 import { isUnreadLockfile, type LockfileFormat, lockfileFormat } from "./lockfiles";
 import { NAME, OWNER, type RepositoryName } from "./repository-name";
+import { nonNegativeInteger } from "./validation";
 
 export { parseRepositoryName, type RepositoryName } from "./repository-name";
 
@@ -78,13 +79,13 @@ export interface Repository extends RepositoryName {
 	readonly archived: boolean;
 }
 
-const repositoryResponse = z.object({
-	id: z.number().int(),
-	name: z.string(),
-	owner: z.object({ login: z.string() }),
-	default_branch: z.string().min(1),
-	private: z.boolean(),
-	archived: z.boolean().catch(false),
+const repositoryResponse = v.object({
+	id: v.pipe(v.number(), v.safeInteger()),
+	name: v.string(),
+	owner: v.object({ login: v.string() }),
+	default_branch: v.pipe(v.string(), v.minLength(1)),
+	private: v.boolean(),
+	archived: v.optional(v.fallback(v.boolean(), false), false),
 });
 
 export async function getRepository(
@@ -104,8 +105,8 @@ export async function getRepository(
 	};
 }
 
-const gitSha = z.string().regex(/^[0-9a-f]{40,64}$/);
-const refResponse = z.object({ object: z.object({ sha: gitSha }) });
+const gitSha = v.pipe(v.string(), v.regex(/^[0-9a-f]{40,64}$/));
+const refResponse = v.object({ object: v.object({ sha: gitSha }) });
 
 /** The commit a branch points at, so that a scan reads one consistent snapshot. */
 export async function branchHead(
@@ -137,13 +138,16 @@ export interface LockfileList {
 	readonly truncated: boolean;
 }
 
-const treeEntry = z.object({
-	path: z.string(),
-	type: z.string(),
-	sha: z.string(),
-	size: z.number().int().nonnegative().optional(),
+const treeEntry = v.object({
+	path: v.string(),
+	type: v.string(),
+	sha: v.string(),
+	size: v.optional(nonNegativeInteger),
 });
-const treeResponse = z.object({ truncated: z.boolean().catch(false), tree: z.array(treeEntry) });
+const treeResponse = v.object({
+	truncated: v.optional(v.fallback(v.boolean(), false), false),
+	tree: v.array(treeEntry),
+});
 
 /** The lockfiles in a commit, outside any node_modules folder that was committed. */
 export async function listLockfiles(
@@ -200,20 +204,21 @@ export async function readBlob(
 	return response.text();
 }
 
-const sourceRepositoryResponse = repositoryResponse.extend({
-	name: z.string().regex(NAME),
-	owner: z.object({ login: z.string().regex(OWNER) }),
-	archived: z.boolean(),
-	visibility: z.string().optional(),
+const sourceRepositoryResponse = v.object({
+	...repositoryResponse.entries,
+	name: v.pipe(v.string(), v.regex(NAME)),
+	owner: v.object({ login: v.pipe(v.string(), v.regex(OWNER)) }),
+	archived: v.boolean(),
+	visibility: v.optional(v.string()),
 });
-const sourceGitSha = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
-const sourceRefResponse = z.object({
-	ref: z.literal("refs/heads/main"),
-	object: z.object({ sha: sourceGitSha, type: z.literal("commit") }),
+const sourceGitSha = v.pipe(v.string(), v.regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/));
+const sourceRefResponse = v.object({
+	ref: v.literal("refs/heads/main"),
+	object: v.object({ sha: sourceGitSha, type: v.literal("commit") }),
 });
-const sourceTreeResponse = z.object({
-	truncated: z.literal(false),
-	tree: z.array(treeEntry.extend({ mode: z.string().optional() })),
+const sourceTreeResponse = v.object({
+	truncated: v.literal(false),
+	tree: v.array(v.object({ ...treeEntry.entries, mode: v.optional(v.string()) })),
 });
 
 async function readCredentialImpactBody(response: Response, size: number): Promise<unknown> {
@@ -314,7 +319,7 @@ async function readImpactFile<Projection>(
 			matches.length !== 1 ||
 			file.type !== "blob" ||
 			(file.mode !== "100644" && file.mode !== "100755") ||
-			!sourceGitSha.safeParse(file.sha).success ||
+			!v.safeParse(sourceGitSha, file.sha).success ||
 			file.size === undefined ||
 			file.size > MAX_CREDENTIAL_IMPACT_BYTES
 		) {

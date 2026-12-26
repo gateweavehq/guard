@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as v from "valibot";
 import { UnsupportedLockfileError } from "./errors";
 import { isVersion } from "./semver";
 
@@ -153,19 +153,27 @@ export function parsePnpmLock(text: string): Lockfile {
 	return { format: "pnpm", version, packages: packages.sorted() };
 }
 
-const npmLock = z.object({
-	lockfileVersion: z.number().int(),
-	packages: z
-		.record(
-			z.string(),
-			z.object({
-				name: z.string().optional(),
-				version: z.string().optional(),
-				resolved: z.string().optional(),
-				link: z.boolean().optional(),
-			}),
-		)
-		.optional(),
+const npmLock = v.object({
+	lockfileVersion: v.pipe(v.number(), v.safeInteger()),
+	packages: v.optional(
+		v.pipe(
+			v.unknown(),
+			v.check((value) => !Array.isArray(value)),
+			v.record(
+				v.string(),
+				v.pipe(
+					v.unknown(),
+					v.check((value) => !Array.isArray(value)),
+					v.object({
+						name: v.optional(v.string()),
+						version: v.optional(v.string()),
+						resolved: v.optional(v.string()),
+						link: v.optional(v.boolean()),
+					}),
+				),
+			),
+		),
+	),
 });
 
 /** Where a package came from when it was not a registry: git, GitHub tarballs, local paths. */
@@ -180,11 +188,11 @@ export function parseNpmLock(text: string): Lockfile {
 	} catch {
 		throw new UnsupportedLockfileError("This npm lockfile is not valid JSON.");
 	}
-	const parsed = npmLock.safeParse(json);
+	const parsed = v.safeParse(npmLock, json);
 	if (!parsed.success) {
 		throw new UnsupportedLockfileError("This file does not look like an npm lockfile.");
 	}
-	const { lockfileVersion, packages: entries } = parsed.data;
+	const { lockfileVersion, packages: entries } = parsed.output;
 	if (lockfileVersion < 2 || entries === undefined) {
 		throw new UnsupportedLockfileError(
 			`npm lockfile version ${lockfileVersion} is not supported; npm 7 and later write version 2 or 3.`,
@@ -204,11 +212,15 @@ export function parseNpmLock(text: string): Lockfile {
 	return { format: "npm", version: String(lockfileVersion), packages: packages.sorted() };
 }
 
-const bunLock = z.object({
-	lockfileVersion: z.number().int(),
+const bunLock = v.object({
+	lockfileVersion: v.pipe(v.number(), v.safeInteger()),
 	// Each value is a tuple whose first item is "name@version". What follows depends on where the
 	// package came from, and none of it is needed here.
-	packages: z.record(z.string(), z.tuple([z.string()]).rest(z.unknown())),
+	packages: v.pipe(
+		v.unknown(),
+		v.check((value) => !Array.isArray(value)),
+		v.record(v.string(), v.tupleWithRest([v.string()], v.unknown())),
+	),
 });
 
 /** The newest version of the text lockfile there is, which Bun 1.5 writes. The first was 0. */
@@ -229,11 +241,11 @@ export function parseBunLock(text: string): Lockfile {
 	} catch {
 		throw new UnsupportedLockfileError("This bun.lock is not valid.");
 	}
-	const parsed = bunLock.safeParse(json);
+	const parsed = v.safeParse(bunLock, json);
 	if (!parsed.success) {
 		throw new UnsupportedLockfileError("This file does not look like a Bun lockfile.");
 	}
-	const { lockfileVersion, packages: entries } = parsed.data;
+	const { lockfileVersion, packages: entries } = parsed.output;
 	if (lockfileVersion < 0 || lockfileVersion > MAX_BUN_LOCK_VERSION) {
 		throw new UnsupportedLockfileError(
 			`Bun lockfile version ${lockfileVersion} is not supported; Guard reads versions 0 to ${MAX_BUN_LOCK_VERSION}.`,
