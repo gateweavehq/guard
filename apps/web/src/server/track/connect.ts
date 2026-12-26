@@ -1,7 +1,8 @@
 import { env } from "cloudflare:workers";
+import { offsetTimestamp } from "@gateweave/guard-scan";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { and, eq, exists, gt, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
-import { z } from "zod";
+import * as v from "valibot";
 import { isAdminRole } from "../../lib/roles";
 import { currentMember } from "../access";
 import { db } from "../auth";
@@ -89,18 +90,30 @@ function post(address: string, path: "exchange" | "undo", body: Record<string, s
 	});
 }
 
-const undoToken = z.string().min(1).max(512);
+const undoToken = v.pipe(v.string(), v.minLength(1), v.maxLength(512));
 const answerLimit = 16 * 1024;
-const deadline = z.iso.datetime({ offset: true }).transform((value) => Date.parse(value));
-const reply = z.object({
-	sourceKey: z
-		.string()
-		.length(47)
-		.regex(/^gws_[A-Za-z0-9_-]{43}$/),
-	endpoint: z.string(),
-	source: z.object({ id: z.string().min(1), name: z.string(), product: z.literal("guard") }),
-	workspace: z.object({ id: z.string().min(1), name: z.string().min(1), slug: z.string().min(1) }),
-	team: z.object({ id: z.string().min(1), name: z.string().min(1), key: z.string().min(1) }),
+const deadline = v.pipe(
+	offsetTimestamp,
+	v.transform((value) => Date.parse(value)),
+);
+const reply = v.object({
+	sourceKey: v.pipe(v.string(), v.length(47), v.regex(/^gws_[A-Za-z0-9_-]{43}$/)),
+	endpoint: v.string(),
+	source: v.object({
+		id: v.pipe(v.string(), v.minLength(1)),
+		name: v.string(),
+		product: v.literal("guard"),
+	}),
+	workspace: v.object({
+		id: v.pipe(v.string(), v.minLength(1)),
+		name: v.pipe(v.string(), v.minLength(1)),
+		slug: v.pipe(v.string(), v.minLength(1)),
+	}),
+	team: v.object({
+		id: v.pipe(v.string(), v.minLength(1)),
+		name: v.pipe(v.string(), v.minLength(1)),
+		key: v.pipe(v.string(), v.minLength(1)),
+	}),
 	undo: undoToken,
 	undoUntil: deadline,
 });
@@ -147,18 +160,19 @@ export async function finish(slug: string, state: string, code?: string, error?:
 		const response = await post(row.address, "exchange", { code, verifier });
 		if (response.status !== 200) throw new Error();
 		const body: unknown = JSON.parse(await readCapped(response, answerLimit));
-		const token = z
-			.object({
+		const token = v.parse(
+			v.object({
 				undo: undoToken,
-				undoUntil: z.unknown().optional(),
-				sourceKey: z.unknown().optional(),
-			})
-			.parse(body);
-		const until = deadline.safeParse(token.undoUntil);
+				undoUntil: v.optional(v.unknown()),
+				sourceKey: v.optional(v.unknown()),
+			}),
+			body,
+		);
+		const until = v.safeParse(deadline, token.undoUntil);
 		recovery = {
 			issuedDigest: typeof token.sourceKey === "string" ? await trackDigest(token.sourceKey) : null,
 			undoSealed: await sealer.seal(`track-undo:${stateHash}`, token.undo),
-			undoUntil: until.success ? until.data : null,
+			undoUntil: until.success ? until.output : null,
 		};
 		const kept = await db
 			.update(attempts)
@@ -166,7 +180,7 @@ export async function finish(slug: string, state: string, code?: string, error?:
 			.where(and(attempt, eq(attempts.status, "exchanging"), isNull(attempts.undoSealed)));
 		keptToken = !!kept.meta.changes;
 		if (!keptToken) throw new Error();
-		const data = reply.parse(body);
+		const data = v.parse(reply, body);
 		if (data.endpoint !== `${row.address}/api/events` || data.source.name !== row.name)
 			throw new Error();
 		const success = { ok: true, workspace: data.workspace.name, team: data.team.name } as const;
@@ -284,9 +298,10 @@ async function claimUndo(workspace: string, hash: string, recovery?: Recovery) {
 		finished =
 			status === 200 ||
 			(status === 400 &&
-				z
-					.object({ error: z.literal("invalid_undo") })
-					.safeParse(JSON.parse(await readCapped(response, answerLimit))).success);
+				v.safeParse(
+					v.object({ error: v.literal("invalid_undo") }),
+					JSON.parse(await readCapped(response, answerLimit)),
+				).success);
 	} catch {
 		// A timeout, oversized answer or network error leaves the job for another run.
 	}

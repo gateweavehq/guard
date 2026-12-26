@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import { dnssecRecord, readDnssec } from "../src/dnssec";
 import { fakeFetch, json } from "./fake-fetch";
@@ -28,7 +29,7 @@ describe("readDnssec", () => {
 	it("drops every field but the state and its date at the boundary itself", () => {
 		// Held to the parsed object, not to what readDnssec makes of it: a schema that let the key,
 		// the digest or the DS record through would fail here even if nothing used them yet.
-		const parsed = dnssecRecord.parse({
+		const parsed = v.parse(dnssecRecord, {
 			status: "active",
 			modified_on: "2026-12-01T00:00:00Z",
 			digest: "48E939042E82C22542CB377B580DFDC52A361CEFDC72E7F9107E2B6BD9306A45",

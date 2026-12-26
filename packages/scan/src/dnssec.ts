@@ -1,7 +1,8 @@
-import { z } from "zod";
+import * as v from "valibot";
 import { CLOUDFLARE_API } from "./cloudflare";
 import { UpstreamError } from "./errors";
 import { apiBase, type FetchOptions, readJson, send } from "./http";
+import { offsetTimestamp } from "./validation";
 
 // A zone's DNSSEC state, read with Zone › DNS › Read, an optional permission. Only the state and
 // when it last changed are kept: the zone's keys and digests are public, but nothing here needs them.
@@ -24,14 +25,14 @@ const ZONE_ID = /^[0-9a-f]{32}$/;
  * A zone's DNSSEC record as it crosses the boundary: only these two keys, so its keys, digest and
  * DS record are dropped here. Exported for the test that holds it to that.
  */
-export const dnssecRecord = z.object({
-	status: z.enum(["active", "pending", "disabled", "pending-disabled", "error"]),
+export const dnssecRecord = v.object({
+	status: v.picklist(["active", "pending", "disabled", "pending-disabled", "error"]),
 	// A malformed date fails the read rather than read as unknown: an unknown date makes a pending
 	// zone too new to report, which would close a finding that is still true.
-	modified_on: z.string().datetime({ offset: true }).nullish(),
+	modified_on: v.nullish(offsetTimestamp),
 });
 
-const dnssecResponse = z.object({ success: z.literal(true), result: dnssecRecord });
+const dnssecResponse = v.object({ success: v.literal(true), result: dnssecRecord });
 
 /** A zone's DNSSEC state. A status Cloudflare adds later is an `invalid_response`, never a guess. */
 export async function readDnssec(

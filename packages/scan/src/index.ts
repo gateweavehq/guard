@@ -20,3 +20,4 @@ export * from "./osv";
 export * from "./protection";
 export * from "./semver";
 export * from "./traffic";
+export { offsetTimestamp } from "./validation";

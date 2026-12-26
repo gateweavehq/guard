@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as v from "valibot";
 import { CLOUDFLARE_API } from "./cloudflare";
 import { UpstreamError } from "./errors";
 import { apiBase, type FetchOptions, readJson, send } from "./http";
@@ -11,9 +11,9 @@ import { apiBase, type FetchOptions, readJson, send } from "./http";
 
 const ZONE_ID = /^[0-9a-f]{32}$/;
 
-const recordsResponse = z.object({
-	success: z.literal(true),
-	result: z.array(z.object({ name: z.string() })),
+const recordsResponse = v.object({
+	success: v.literal(true),
+	result: v.array(v.object({ name: v.string() })),
 });
 
 /**

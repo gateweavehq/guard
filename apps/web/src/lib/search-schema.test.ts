@@ -1,13 +1,8 @@
 import * as v from "valibot";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+
 import { FindingFilters, SOURCES } from "./connection-schemas";
 import { optionalOrDropped } from "./search-schema";
-
-/**
- * The pages' addresses and the findings API's query moved from zod to Valibot. A part that is not
- * right is dropped either way; these hold the two to the same answer.
- */
 
 const VALUES: readonly unknown[] = [
 	undefined,
@@ -48,41 +43,39 @@ const VALUES: readonly unknown[] = [
 
 const keyed = (value: unknown) => (value === undefined ? {} : { part: value });
 
-function same(zod: z.ZodType, valibot: v.GenericSchema) {
-	const zodObject = z.object({ part: zod });
-	const valibotObject = v.object({ part: valibot });
-	for (const value of VALUES) {
-		const input = keyed(value);
-		expect(v.parse(valibotObject, input), JSON.stringify(value)).toEqual(zodObject.parse(input));
-	}
+function same(expected: (value: unknown) => unknown, schema: v.GenericSchema) {
+	const object = v.object({ part: schema });
+	for (const value of VALUES)
+		expect(v.parse(object, keyed(value)), JSON.stringify(value)).toEqual({ part: expected(value) });
 }
-
-describe("a page's address reads as it did with zod", () => {
-	it("for text, a choice, a switch, and text that is empty when missing", () => {
-		same(z.string().optional().catch(undefined), optionalOrDropped(v.string()));
+describe("page address compatibility", () => {
+	it("drops invalid values and preserves defaults", () => {
+		same((value) => (typeof value === "string" ? value : undefined), optionalOrDropped(v.string()));
 		same(
-			z.enum(["sign-in", "sign-up"]).optional().catch(undefined),
+			(value) => (value === "sign-in" || value === "sign-up" ? value : undefined),
 			optionalOrDropped(v.picklist(["sign-in", "sign-up"])),
 		);
-		same(z.boolean().optional().catch(undefined), optionalOrDropped(v.boolean()));
-		same(z.string().catch(""), v.optional(v.fallback(v.string(), ""), ""));
+		same(
+			(value) => (typeof value === "boolean" ? value : undefined),
+			optionalOrDropped(v.boolean()),
+		);
+		same(
+			(value) => (typeof value === "string" ? value : ""),
+			v.optional(v.fallback(v.string(), ""), ""),
+		);
 	});
-
-	it("for the Findings page's filters, the page number read from text", () => {
-		const zodFilters = z.object({
-			severity: z
-				.enum(["critical", "high", "moderate", "low", "unknown"])
-				.optional()
-				.catch(undefined),
-			source: z.enum(SOURCES).optional().catch(undefined),
-			status: z.enum(["open", "resolved", "dismissed"]).optional().catch(undefined),
-			page: z.coerce.number().int().min(1).optional().catch(undefined),
-		});
+	it("keeps the previous filter choices and coercion of page numbers", () => {
 		for (const value of VALUES) {
 			const input = { severity: value, source: value, status: value, page: value, other: 1 };
-			expect(v.parse(FindingFilters, input), JSON.stringify(value)).toEqual(
-				zodFilters.parse(input),
-			);
+			const page = Number(value);
+			const choice = (options: readonly string[]) =>
+				typeof value === "string" && options.includes(value) ? value : undefined;
+			expect(v.parse(FindingFilters, input), JSON.stringify(value)).toEqual({
+				severity: choice(["critical", "high", "moderate", "low", "unknown"]),
+				source: choice(SOURCES),
+				status: choice(["open", "resolved", "dismissed"]),
+				page: Number.isSafeInteger(page) && page >= 1 ? page : undefined,
+			});
 		}
 	});
 });

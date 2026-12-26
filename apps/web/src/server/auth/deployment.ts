@@ -1,7 +1,8 @@
 import type { BetterAuthPlugin, GenericEndpointContext } from "better-auth";
 import { APIError, createAuthEndpoint, NO_STORE_HEADERS, sessionMiddleware } from "better-auth/api";
 import { and, count, eq, sql } from "drizzle-orm";
-import { z } from "zod";
+import * as v from "valibot";
+import { expected, fieldObject, integerError, lengthError } from "../../lib/input-validation";
 import { domainOf, MAX_ALLOW_ENTRIES } from "../../lib/sign-up-allow";
 import { signUpEntry, signUpNote } from "../../lib/sign-up-allow-input";
 import type { Database } from "../db";
@@ -130,15 +131,22 @@ function noStore(ctx: { setHeader(name: string, value: string): void }) {
 }
 
 /** Reads a request against a schema that is strict, and refuses in that schema's own words. */
-function parse<Shape>(schema: z.ZodType<Shape>, raw: unknown): Shape {
-	const parsed = schema.safeParse(raw);
+function parse<Shape>(schema: v.GenericSchema<unknown, Shape>, raw: unknown): Shape {
+	const parsed = v.safeParse(
+		v.pipe(
+			v.unknown(),
+			v.check((value) => !Array.isArray(value), expected("object")),
+			schema,
+		),
+		raw,
+	);
 	if (!parsed.success) {
 		throw APIError.from("BAD_REQUEST", {
 			code: "INVALID_REQUEST",
-			message: parsed.error.issues[0]?.message ?? "That request is not valid.",
+			message: parsed.issues[0]?.message ?? "That request is not valid.",
 		});
 	}
-	return parsed.data;
+	return parsed.output;
 }
 
 export const PAGE_SIZE = 50;
@@ -173,9 +181,20 @@ export function deploymentPlugin({ db, hasProvider }: DeploymentConfig) {
 					noStore(ctx);
 					await requireOwner(db, ctx.context.session.user.id);
 					const { q, offset } = parse(
-						z.object({
-							q: z.string().trim().max(254).optional(),
-							offset: z.coerce.number().int().min(0).max(MAX_ALLOW_ENTRIES).optional(),
+						fieldObject({
+							q: v.optional(
+								v.pipe(v.string(expected("string")), v.trim(), v.maxLength(254, lengthError)),
+							),
+							offset: v.optional(
+								v.pipe(
+									v.unknown(),
+									v.transform(Number),
+									v.number(expected("number")),
+									v.safeInteger(integerError),
+									v.minValue(0, integerError),
+									v.maxValue(MAX_ALLOW_ENTRIES, integerError),
+								),
+							),
 						}),
 						ctx.query ?? {},
 					);
@@ -226,7 +245,15 @@ export function deploymentPlugin({ db, hasProvider }: DeploymentConfig) {
 					const { session } = ctx.context;
 					await requireOwner(db, session.user.id);
 					const { signUp } = parse(
-						z.strictObject({ signUp: z.enum(["open", "closed"]) }),
+						fieldObject(
+							{
+								signUp: v.picklist(
+									["open", "closed"],
+									'Invalid option: expected one of "open"|"closed"',
+								),
+							},
+							true,
+						),
 						ctx.body,
 					);
 					requireFreshSession(session, ctx);
@@ -247,7 +274,10 @@ export function deploymentPlugin({ db, hasProvider }: DeploymentConfig) {
 					await requireOwner(db, session.user.id);
 					// Nothing to trust, and no page offers it.
 					if (!hasProvider) throw APIError.fromStatus("NOT_FOUND");
-					const { trust } = parse(z.strictObject({ trust: z.boolean() }), ctx.body);
+					const { trust } = parse(
+						fieldObject({ trust: v.boolean(expected("boolean")) }, true),
+						ctx.body,
+					);
 					requireFreshSession(session, ctx);
 					await db
 						.update(deployment)
@@ -264,7 +294,7 @@ export function deploymentPlugin({ db, hasProvider }: DeploymentConfig) {
 					noStore(ctx);
 					const { session } = ctx.context;
 					await requireOwner(db, session.user.id);
-					const body = parse(z.strictObject({ entry: signUpEntry, note: signUpNote }), ctx.body);
+					const body = parse(fieldObject({ entry: signUpEntry, note: signUpNote }, true), ctx.body);
 					requireFreshSession(session, ctx);
 					const full = APIError.from("BAD_REQUEST", {
 						code: "LIST_FULL",
@@ -308,7 +338,7 @@ export function deploymentPlugin({ db, hasProvider }: DeploymentConfig) {
 					noStore(ctx);
 					const { session } = ctx.context;
 					await requireOwner(db, session.user.id);
-					const { entry } = parse(z.strictObject({ entry: signUpEntry }), ctx.body);
+					const { entry } = parse(fieldObject({ entry: signUpEntry }, true), ctx.body);
 					requireFreshSession(session, ctx);
 					const gone = await db
 						.delete(allow)

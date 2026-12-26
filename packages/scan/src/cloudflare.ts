@@ -1,6 +1,7 @@
-import { z } from "zod";
+import * as v from "valibot";
 import { UpstreamError } from "./errors";
 import { apiBase, type FetchOptions, readJson, send } from "./http";
+import { nonNegativeInteger } from "./validation";
 
 // Cloudflare's Security Insights: what Security Center found wrong in an account's setup, such
 // as a proxied DNS record without "Always Use HTTPS" or an exposed origin. Guard reads them with
@@ -49,28 +50,28 @@ export interface Insight {
 	readonly seenAt: string | null;
 }
 
-const text = z.string().nullish().catch(null);
+const text = v.fallback(v.nullish(v.string()), null);
 
-const insightsResponse = z.object({
-	success: z.literal(true),
-	result: z.object({
-		count: z.number().int().nonnegative().optional(),
-		issues: z.array(
-			z.object({
-				id: z.string().min(1),
-				issue_class: z.string().catch("unknown"),
-				issue_type: z.string().catch("unknown"),
+const insightsResponse = v.object({
+	success: v.literal(true),
+	result: v.object({
+		count: v.optional(nonNegativeInteger),
+		issues: v.array(
+			v.object({
+				id: v.pipe(v.string(), v.minLength(1)),
+				issue_class: v.optional(v.fallback(v.string(), "unknown"), "unknown"),
+				issue_type: v.optional(v.fallback(v.string(), "unknown"), "unknown"),
 				severity: text,
-				subject: z.string().catch(""),
+				subject: v.optional(v.fallback(v.string(), ""), ""),
 				status: text,
-				dismissed: z.boolean().catch(false),
+				dismissed: v.optional(v.fallback(v.boolean(), false), false),
 				user_classification: text,
 				resolve_link: text,
 				resolve_text: text,
 				source: text,
 				since: text,
 				timestamp: text,
-				payload: z.object({ detection_method: text, zone_tag: text }).nullish().catch(null),
+				payload: v.fallback(v.nullish(v.object({ detection_method: text, zone_tag: text })), null),
 			}),
 		),
 	}),
