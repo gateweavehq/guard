@@ -1,12 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
+import * as v from "valibot";
 import { z } from "zod";
-import {
-	type ConnectionActionInput,
-	type FindingActionInput,
-	FindingFilters,
-	type ScanState,
-	type ScanSummary,
-} from "./connection-schemas";
+import type { ConnectionActionInput, FindingActionInput } from "./connection-input";
+import { FindingFilters, type ScanState, type ScanSummary } from "./connection-schemas";
 import type { TrackLinkView } from "./track-schemas";
 
 export * from "./connection-schemas";
@@ -21,7 +17,7 @@ export const getConnections = createServerFn({ method: "GET" })
 
 /** The findings of the workspace with this slug, or null when the caller is not in it. */
 export const getFindings = createServerFn({ method: "GET" })
-	.validator(z.object({ slug: z.string().min(1), filters: FindingFilters }))
+	.validator(v.object({ slug: v.pipe(v.string(), v.minLength(1)), filters: FindingFilters }))
 	.handler(async ({ data }) => {
 		const { listFindings } = await import("#/server/connections/findings-gateway");
 		return listFindings(data.slug, data.filters);

@@ -1,4 +1,5 @@
-import { NotificationChange, type NotificationsView } from "../../lib/notification-schemas";
+import { NotificationChange } from "../../lib/notification-input";
+import type { NotificationsView } from "../../lib/notification-schemas";
 import { currentMember } from "../access";
 import { db, emailEnabled } from "../auth";
 import { appOrigin } from "../origin";

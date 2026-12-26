@@ -1,10 +1,9 @@
 import { env } from "cloudflare:workers";
 import { and, count, eq, gt, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
-import type { z } from "zod";
+import { FindingAction } from "../../lib/connection-input";
 import {
 	FINDINGS_PER_PAGE,
-	FindingAction,
-	type FindingFilters,
+	type FindingFiltersOutput,
 	type FindingStatus,
 	type FindingsPage,
 	type FindingView,
@@ -54,7 +53,7 @@ export interface FindingsWindow {
  */
 export async function listFindings(
 	slug: string,
-	filters: z.output<typeof FindingFilters>,
+	filters: FindingFiltersOutput,
 ): Promise<FindingsPage | null> {
 	const member = await currentMember(slug);
 	if (!member) return null;
@@ -64,7 +63,7 @@ export async function listFindings(
 /** The same list for someone already known to belong, which is where an assistant's access begins. */
 export async function findingsOf(
 	member: Acting,
-	filters: z.output<typeof FindingFilters>,
+	filters: FindingFiltersOutput,
 	window: FindingsWindow = {},
 ): Promise<FindingsPage> {
 	const { workspaceId } = member.membership;
@@ -187,10 +186,7 @@ export async function findingsOf(
 	};
 }
 
-export async function readFindings(
-	slug: string,
-	filters: z.output<typeof FindingFilters>,
-): Promise<Response> {
+export async function readFindings(slug: string, filters: FindingFiltersOutput): Promise<Response> {
 	const page = await listFindings(slug, filters);
 	return page ? answer(page) : notFound();
 }

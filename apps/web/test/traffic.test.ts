@@ -2,7 +2,7 @@ import { utcDay } from "@gateweave/guard-scan";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createWorkspace } from "./accounts";
 import { cloudflareToken, origin, startWorld, type World } from "./connections-world";
-import type { FakeZone } from "./upstreams";
+import type { FakeDay, FakeZone } from "./upstreams";
 
 const DAY_MS = 86_400_000;
 /** The UTC day `back` days ago; 1 is yesterday, the last complete day, and 0 is today. */
@@ -457,6 +457,79 @@ describe("the server error finding", () => {
 		expect(
 			(await errors()).filter((row) => row.resolved_at === null).map((row) => row.subject),
 		).toEqual([a.name]);
+	});
+});
+
+describe("server errors on names without a DNS record", () => {
+	let world: World;
+	beforeAll(async () => {
+		world = await startWorld();
+	});
+	afterAll(async () => {
+		await world?.dispose();
+	});
+
+	/** SEC-123: a scan for open development servers, on three names nobody ever made. */
+	function scanned(records: string[] | undefined, extra: FakeDay["errors"] = []) {
+		const account = nextAccount();
+		const token = cloudflareToken(13);
+		world.upstream.addAccount(account, token);
+		const zone = world.upstream.addZone(account, `site${accounts}.example`);
+		zone.records = records;
+		zone.days[day(1)] = {
+			actions: [],
+			visits: 2973,
+			errors: [
+				{ edgeResponseStatus: 530, host: `app.clearcote.${zone.name}`, count: 241 },
+				{ edgeResponseStatus: 530, host: `dev.clearcote.${zone.name}`, count: 9 },
+				{ edgeResponseStatus: 530, host: `www.clearcote.${zone.name}`, count: 7 },
+				...(extra ?? []),
+			],
+		};
+		return { zone, connect: () => world.connectCloudflare(account, token) };
+	}
+	const errorsOf = async (connectionId: string) =>
+		(await world.findingRows(connectionId)).filter((one) => one.kind === "edge_5xx");
+
+	it("leaves out 530s on names with no record, so a scan of invented names is no finding", async () => {
+		const { zone, connect } = scanned([]);
+		zone.records = [zone.name, `www.${zone.name}`];
+		const { connection } = await connect();
+		expect(await errorsOf(connection.id)).toEqual([]);
+		const asked = world.upstream.recordLookups
+			.filter((one) => one.startsWith(`${zone.id} `))
+			.map((one) => one.slice(zone.id.length + 1));
+		expect(asked).toContain(`app.clearcote.${zone.name}`);
+		expect(asked).toContain(`*.${zone.name}`);
+	});
+
+	it("still counts the site's own errors, and 530s on names that have a record", async () => {
+		const { zone, connect } = scanned(undefined, [{ edgeResponseStatus: 502, count: 120 }]);
+		zone.records = [zone.name, `*.clearcote.${zone.name}`];
+		const { connection } = await connect();
+		const [found] = await errorsOf(connection.id);
+		// The wildcard gives the three names a server: all 377 errors are the site's.
+		expect(found?.title).toBe(
+			`12.7% of visitor requests to ${zone.name} ended in a server error yesterday: 377 of 2,973, mostly 530`,
+		);
+	});
+
+	it("counts the site's own errors against its own visits only", async () => {
+		const { zone, connect } = scanned([], [{ edgeResponseStatus: 502, count: 120 }]);
+		const { connection } = await connect();
+		const [found] = await errorsOf(connection.id);
+		expect(found?.title).toBe(
+			`4.4% of visitor requests to ${zone.name} ended in a server error yesterday: 120 of 2,716, mostly 502`,
+		);
+	});
+
+	it("counts every error, as before, when the token may not read DNS", async () => {
+		const { zone, connect } = scanned(undefined);
+		const { connection } = await connect();
+		const [found] = await errorsOf(connection.id);
+		expect(found?.title).toBe(
+			`8.6% of visitor requests to ${zone.name} ended in a server error yesterday: 257 of 2,973, mostly 530`,
+		);
 	});
 });
 

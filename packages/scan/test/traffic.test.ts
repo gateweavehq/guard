@@ -430,15 +430,16 @@ describe("readErrors", () => {
 	const date = "2026-11-13";
 	const range = { since: date, until: "2026-11-14" };
 
-	it("counts only visitor requests in both the total and the errors by status", async () => {
+	it("counts only visitor requests in both the total and the errors by status and host", async () => {
 		const { fetch, requests } = fakeFetch(() =>
 			trafficAnswer([
 				{
 					zoneTag: ZONE_A,
 					visits: [group(10000, { date })],
 					errors: [
-						group(300, { date, edgeResponseStatus: 502 }),
-						group(50, { date, edgeResponseStatus: 500 }),
+						group(300, { date, edgeResponseStatus: 502, clientRequestHTTPHost: "shop.example" }),
+						group(50, { date, edgeResponseStatus: 500, clientRequestHTTPHost: "shop.example" }),
+						group(20, { date, edgeResponseStatus: 530, clientRequestHTTPHost: "app.shop.example" }),
 					],
 				},
 				{ zoneTag: ZONE_B, visits: [group(5000, { date })], errors: [] },
@@ -452,8 +453,9 @@ describe("readErrors", () => {
 					day: date,
 					visits: 10000,
 					errors: [
-						{ status: 502, count: 300 },
-						{ status: 500, count: 50 },
+						{ status: 502, host: "shop.example", count: 300 },
+						{ status: 500, host: "shop.example", count: 50 },
+						{ status: 530, host: "app.shop.example", count: 20 },
 					],
 				},
 			],
@@ -470,6 +472,7 @@ describe("readErrors", () => {
 		expect(errors).toContain("httpRequestsAdaptiveGroups(limit: 1000,");
 		expect(errors).toContain('requestSource: "eyeball"');
 		expect(errors).toContain("edgeResponseStatus_geq: 500");
+		expect(errors).toContain("dimensions { date edgeResponseStatus clientRequestHTTPHost }");
 	});
 
 	it("keeps a zone that does not have access separate from one that answered", async () => {
@@ -487,7 +490,11 @@ describe("readErrors", () => {
 	it("rejects a malformed response status", async () => {
 		const { fetch } = fakeFetch(() =>
 			trafficAnswer([
-				{ zoneTag: ZONE_A, visits: [], errors: [group(50, { date, edgeResponseStatus: "500" })] },
+				{
+					zoneTag: ZONE_A,
+					visits: [],
+					errors: [group(50, { date, edgeResponseStatus: "500", clientRequestHTTPHost: "a" })],
+				},
 			]),
 		);
 		await expect(readErrors(credentials, [ZONE_A], range, { fetch })).rejects.toMatchObject({
