@@ -10,6 +10,32 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-26
+
+Ctrl K finds pages, settings and findings, and the server error finding leaves out names that do not
+exist.
+
+### Added
+
+- **Ctrl K opens a search over pages, settings and findings.** On a Mac it is ⌘K.
+  ([#158](https://github.com/gateweavehq/guard/pull/158))
+
+### Fixed
+
+- **Requests for names without a DNS record no longer count as server errors.** Scanners ask for
+  names such as `dev.example.com` that a zone does not have, and Cloudflare answers with 530. The
+  finding reported them as a fault of the site. This uses the optional permission Zone > DNS > Read;
+  without it every error counts, as before.
+  ([#161](https://github.com/gateweavehq/guard/pull/161))
+- **The DNSSEC check begins at another zone each day.** With many zones it ended at its limit on the
+  same ones every time, and the others were never read.
+  ([#159](https://github.com/gateweavehq/guard/pull/159))
+
+### If you run your own
+
+- There is no migration, and no new variable, secret or binding, so you can go back to 0.14.1
+  without losing anything.
+
 ## [0.14.1] - 2026-12-26
 
 ### Fixed
