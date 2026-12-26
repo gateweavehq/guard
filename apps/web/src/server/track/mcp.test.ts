@@ -1,9 +1,9 @@
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
 import { messageIn, TrackError, TrackSession } from "./mcp";
 
 const KEY = `gwt_${"k".repeat(43)}`;
-const Answer = z.object({ value: z.number() });
+const Answer = v.object({ value: v.number() });
 
 /** A fetch that plays Track's MCP endpoint, for these requests in order. */
 function track(

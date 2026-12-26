@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as v from "valibot";
 import type { TrackPriority } from "./issue";
 import { TrackError, type TrackSession } from "./mcp";
 
@@ -7,17 +7,17 @@ import { TrackError, type TrackSession } from "./mcp";
  * schemas are loose objects, as Track's own are, so a field added there later does not fail Guard.
  */
 
-const WorkspaceAnswer = z.looseObject({
-	teams: z.array(z.looseObject({ key: z.string(), name: z.string() })),
-	labels: z.array(z.looseObject({ name: z.string() })),
+const WorkspaceAnswer = v.looseObject({
+	teams: v.array(v.looseObject({ key: v.string(), name: v.string() })),
+	labels: v.array(v.looseObject({ name: v.string() })),
 });
 
 /** An issue Track made or changed. `proposed` lists what an agent that proposes only suggested. */
-const IssueAnswer = z.looseObject({
-	key: z.string().min(1),
-	url: z.string(),
-	labels: z.array(z.string()).default([]),
-	proposed: z.array(z.looseObject({ change: z.string() })).optional(),
+const IssueAnswer = v.looseObject({
+	key: v.pipe(v.string(), v.minLength(1)),
+	url: v.string(),
+	labels: v.optional(v.array(v.string()), []),
+	proposed: v.optional(v.array(v.looseObject({ change: v.string() }))),
 });
 
 export interface TrackWorkspace {
@@ -37,7 +37,7 @@ export async function getWorkspace(session: TrackSession, slug: string): Promise
 	return { teams: answer.teams, labels: answer.labels.map((label) => label.name) };
 }
 
-const issueOf = (answer: z.output<typeof IssueAnswer>): TrackIssue => ({
+const issueOf = (answer: v.InferOutput<typeof IssueAnswer>): TrackIssue => ({
 	key: answer.key,
 	url: answer.url,
 	proposed: (answer.proposed?.length ?? 0) > 0,

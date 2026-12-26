@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as v from "valibot";
 import type { FindingSeverity } from "../db/connections-schema";
 
 export type SignalState = "open" | "cleared" | "dismissed";
@@ -52,10 +52,15 @@ export function eventBody(facts: Facts, state: SignalState, sentAt: number, url:
 	return fits() ? JSON.stringify(event) : null;
 }
 
-const answerSchema = z.object({
-	state: z.enum(["open", "cleared", "dismissed"]),
-	filed: z.boolean(),
-	issue: z.object({ key: z.string().min(1), url: z.url() }).nullable(),
+const answerSchema = v.object({
+	state: v.picklist(["open", "cleared", "dismissed"]),
+	filed: v.boolean(),
+	issue: v.nullable(
+		v.object({
+			key: v.pipe(v.string(), v.minLength(1)),
+			url: v.pipe(v.string(), v.trim(), v.url()),
+		}),
+	),
 });
 
 type Reply =
@@ -90,16 +95,16 @@ export async function postEvent(
 			if (delay !== undefined) return { status: "503", delay };
 		}
 		if (response.status !== 200) return { status: String(response.status) };
-		const answer = answerSchema.safeParse(await response.json());
+		const answer = v.safeParse(answerSchema, await response.json());
 		if (!answer.success) return { status: "invalid_response" };
-		if (answer.data.issue) {
+		if (answer.output.issue) {
 			// Track applied the event, so the state is confirmed either way. A link elsewhere than the
 			// address the admin gave is not shown: Guard links only to the Track it was told of.
-			const url = new URL(answer.data.issue.url);
+			const url = new URL(answer.output.issue.url);
 			if (url.origin !== address || url.username || url.password)
 				return { status: "foreign_link", issue: null };
 		}
-		return { status: "200", issue: answer.data.issue };
+		return { status: "200", issue: answer.output.issue };
 	} catch {
 		return { status: "unreachable" };
 	}

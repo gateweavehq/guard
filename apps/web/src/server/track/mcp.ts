@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import * as v from "valibot";
 
 /**
  * A small client for Gateweave Track's MCP server, over Streamable HTTP: `initialize`, the
@@ -7,7 +7,7 @@ import type { z } from "zod";
  * It is written here rather than taken from `@modelcontextprotocol/client` because Guard needs
  * three tool calls and that package is 7 MB of unpacked code for stdio, OAuth and browsers that a
  * Worker never runs. What it keeps from a real client: a timeout on every request, a cap on what
- * it reads, results checked with zod before anything uses them, and no redirect followed, so the
+ * it reads, results checked with Valibot before anything uses them, and no redirect followed, so the
  * key never goes anywhere the admin did not name.
  */
 
@@ -218,11 +218,11 @@ export class TrackSession {
 	 * Calls a tool and returns its structured result, checked against `schema`. A tool that refuses
 	 * throws a `tool_error` with its message.
 	 */
-	async call<S extends z.ZodType>(
+	async call<S extends v.GenericSchema>(
 		tool: string,
 		args: Record<string, unknown>,
 		schema: S,
-	): Promise<z.output<S>> {
+	): Promise<v.InferOutput<S>> {
 		await this.#start();
 		const result = await this.#rpc("tools/call", { name: tool, arguments: args });
 		if (typeof result !== "object" || result === null) {
@@ -249,10 +249,10 @@ export class TrackSession {
 				throw new TrackError("invalid_response", "A tool's answer was not JSON");
 			}
 		}
-		const parsed = schema.safeParse(value);
+		const parsed = v.safeParse(schema, value);
 		if (!parsed.success) {
 			throw new TrackError("invalid_response", "A tool's answer had an odd shape");
 		}
-		return parsed.data;
+		return parsed.output;
 	}
 }
