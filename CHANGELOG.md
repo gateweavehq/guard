@@ -10,6 +10,30 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-26
+
+The same problem on several sites is now one row, and the list can be searched.
+
+### Added
+
+- **One row for the same finding of several sites.** Open the row to see every site it concerns. A
+  search box above the list finds a problem or a site by name.
+  ([#152](https://github.com/gateweavehq/guard/pull/152))
+- **`list_findings` on MCP says how many `groups` there are** beside `total`, which still counts
+  findings. `limit` and the cursor now count groups, and a group is never split over two answers, so
+  one answer can hold more findings than `limit`.
+  ([#152](https://github.com/gateweavehq/guard/pull/152))
+
+### Fixed
+
+- **A long search text on the sign-up list works.** Text over about 50 bytes ended in an error.
+  ([#152](https://github.com/gateweavehq/guard/pull/152))
+
+### If you run your own
+
+- There is no migration, and no new variable, secret or binding, so you can go back to 0.13.2
+  without losing anything.
+
 ## [0.13.2] - 2026-12-26
 
 Fewer false alarms from scans for host names that do not exist, and pages that load less.
