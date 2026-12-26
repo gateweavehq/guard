@@ -1,15 +1,15 @@
 import { createServerFn } from "@tanstack/react-start";
 import * as v from "valibot";
-import { z } from "zod";
 import type { ConnectionActionInput, FindingActionInput } from "./connection-input";
 import { FindingFilters, type ScanState, type ScanSummary } from "./connection-schemas";
+import { requiredText } from "./server-input";
 import type { TrackLinkView } from "./track-schemas";
 
 export * from "./connection-schemas";
 
 /** The connections of the workspace with this slug, or null when the caller is not in it. */
 export const getConnections = createServerFn({ method: "GET" })
-	.validator(z.string().min(1))
+	.validator(requiredText)
 	.handler(async ({ data: slug }) => {
 		const { listConnections } = await import("#/server/connections/gateway");
 		return listConnections(slug);
@@ -25,7 +25,7 @@ export const getFindings = createServerFn({ method: "GET" })
 
 /** The WAF and bot traffic of the workspace with this slug, or null when the caller is not in it. */
 export const getTraffic = createServerFn({ method: "GET" })
-	.validator(z.string().min(1))
+	.validator(requiredText)
 	.handler(async ({ data: slug }) => {
 		const { listTraffic } = await import("#/server/connections/traffic-gateway");
 		return listTraffic(slug);
@@ -33,7 +33,7 @@ export const getTraffic = createServerFn({ method: "GET" })
 
 /** What protects the workspace's Cloudflare zones, or null when the caller is not in it. */
 export const getProtection = createServerFn({ method: "GET" })
-	.validator(z.string().min(1))
+	.validator(requiredText)
 	.handler(async ({ data: slug }) => {
 		const { listProtection } = await import("#/server/connections/protection-gateway");
 		return listProtection(slug);

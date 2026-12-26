@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { eq, inArray } from "drizzle-orm";
+import * as v from "valibot";
 import { isAdminRole } from "../../lib/roles";
 import { TrackAction } from "../../lib/track-input";
 import type { TrackIntegrationView, TrackPage } from "../../lib/track-schemas";
@@ -96,12 +97,12 @@ export async function changeTrack(request: Request, slug: string): Promise<Respo
 	if (!isAdminRole(role)) {
 		return refused("Only an owner or admin can change where findings are filed.", 403);
 	}
-	const parsed = TrackAction.safeParse(await request.json().catch(() => null));
+	const parsed = v.safeParse(TrackAction, await request.json().catch(() => null));
 	if (!parsed.success) {
-		return refused(parsed.error.issues[0]?.message ?? "That isn't a change we know.");
+		return refused(parsed.issues[0]?.message ?? "That isn't a change we know.");
 	}
 	const { trackIntegration } = schema;
-	const action = parsed.data;
+	const action = parsed.output;
 
 	if (action.action === "source") {
 		return saveSource(workspaceId, member.user.id, action);

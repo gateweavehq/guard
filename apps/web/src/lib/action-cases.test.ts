@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { expect, it } from "vitest";
 import { ConnectionAction, FindingAction } from "./connection-input";
 import { NotificationChange } from "./notification-input";
@@ -57,8 +58,8 @@ it("preserves normalized actions and the first error shown to API clients", () =
 	expect(
 		cases.map(([schema, inputs]) =>
 			inputs.map((input) => {
-				const parsed = schema.safeParse(input);
-				return parsed.success ? parsed.data : parsed.error.issues[0]?.message;
+				const parsed = v.safeParse(schema, input);
+				return parsed.success ? parsed.output : parsed.issues[0]?.message;
 			}),
 		),
 	).toMatchInlineSnapshot(`

@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { NotificationChange } from "../../lib/notification-input";
 import type { NotificationsView } from "../../lib/notification-schemas";
 import { currentMember } from "../access";
@@ -46,11 +47,11 @@ export async function changeNotifications(request: Request, slug: string): Promi
 	}
 	const member = await currentMember(slug);
 	if (!member) return notFound();
-	const parsed = NotificationChange.safeParse(await request.json().catch(() => null));
+	const parsed = v.safeParse(NotificationChange, await request.json().catch(() => null));
 	if (!parsed.success) {
-		return answer({ ok: false, error: parsed.error.issues[0]?.message ?? "Not a change." }, 400);
+		return answer({ ok: false, error: parsed.issues[0]?.message ?? "Not a change." }, 400);
 	}
-	const { alertEmail, digestEmail } = parsed.data;
+	const { alertEmail, digestEmail } = parsed.output;
 	const bit = (value: boolean | undefined) => (value === undefined ? null : value ? 1 : 0);
 	// A switch left out keeps its value, including the role's default it has not left yet.
 	await db.$client

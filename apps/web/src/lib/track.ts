@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
-import { z } from "zod";
+import * as v from "valibot";
+import { requiredText, serverInput } from "./server-input";
 import type { TrackActionInput } from "./track-input";
 import type { TrackIntegrationView } from "./track-schemas";
 
@@ -7,11 +8,13 @@ export * from "./track-schemas";
 
 export const startTrackConnect = createServerFn({ method: "POST" })
 	.validator(
-		z.object({
-			slug: z.string(),
-			connectionId: z.string(),
-			address: z.string().max(300).optional(),
-		}),
+		serverInput(
+			v.object({
+				slug: v.string(),
+				connectionId: v.string(),
+				address: v.optional(v.pipe(v.string(), v.maxLength(300))),
+			}),
+		),
 	)
 	.handler(async ({ data }) => {
 		const { start } = await import("#/server/track/connect");
@@ -20,12 +23,14 @@ export const startTrackConnect = createServerFn({ method: "POST" })
 
 export const finishTrackConnect = createServerFn({ method: "POST" })
 	.validator(
-		z.object({
-			slug: z.string(),
-			state: z.string(),
-			code: z.string().optional(),
-			error: z.string().optional(),
-		}),
+		serverInput(
+			v.object({
+				slug: v.string(),
+				state: v.string(),
+				code: v.optional(v.string()),
+				error: v.optional(v.string()),
+			}),
+		),
 	)
 	.handler(async ({ data }) => {
 		const { finish } = await import("#/server/track/connect");
@@ -34,7 +39,7 @@ export const finishTrackConnect = createServerFn({ method: "POST" })
 
 /** The workspace's Track settings, or null when the caller is not in it. */
 export const getTrack = createServerFn({ method: "GET" })
-	.validator(z.string().min(1))
+	.validator(requiredText)
 	.handler(async ({ data: slug }) => {
 		const { listTrack } = await import("#/server/track/gateway");
 		return listTrack(slug);

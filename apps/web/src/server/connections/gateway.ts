@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { parseRepositoryName } from "@gateweave/guard-scan";
 import { and, count, eq, sql } from "drizzle-orm";
-import type { z } from "zod";
+import * as v from "valibot";
 import { ConnectionAction } from "../../lib/connection-input";
 import {
 	type ConnectionsPage,
@@ -30,7 +30,7 @@ import {
 import { runScan, type ScanResult, type ScanRun, upstreamOptions } from "./scan";
 import { tokenHint, tokenPlace } from "./tokens";
 
-type Action = z.output<typeof ConnectionAction>;
+type Action = v.InferOutput<typeof ConnectionAction>;
 
 /** The same whether the workspace doesn't exist or the caller isn't in it. */
 const notFound = () => answer({ ok: false, error: "Not found" }, 404);
@@ -228,11 +228,11 @@ export async function changeConnections(request: Request, slug: string): Promise
 	if (!member) return notFound();
 	const { workspaceId, role } = member.membership;
 	if (!isAdminRole(role)) return refused("Only an owner or admin can change connections.", 403);
-	const parsed = ConnectionAction.safeParse(await request.json().catch(() => null));
+	const parsed = v.safeParse(ConnectionAction, await request.json().catch(() => null));
 	if (!parsed.success) {
-		return refused(parsed.error.issues[0]?.message ?? "That isn't a change we know.");
+		return refused(parsed.issues[0]?.message ?? "That isn't a change we know.");
 	}
-	const action = parsed.data;
+	const action = parsed.output;
 
 	switch (action.action) {
 		case "connect-cloudflare":

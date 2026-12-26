@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { and, count, eq, gt, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import * as v from "valibot";
 import { FindingAction } from "../../lib/connection-input";
 import {
 	FINDINGS_PER_PAGE,
@@ -247,17 +248,17 @@ export async function changeFindingsAs(
 	input: unknown,
 ): Promise<FindingOutcome> {
 	const { workspaceId, role } = member.membership;
-	const parsed = FindingAction.safeParse(input);
+	const parsed = v.safeParse(FindingAction, input);
 	// Looking is every member's own business, and so is filing a finding in the team's Track, which
 	// only makes an issue there. Only changing findings is for admins.
-	const memberMay = parsed.success && ["seen", "file", "ask-fix"].includes(parsed.data.action);
+	const memberMay = parsed.success && ["seen", "file", "ask-fix"].includes(parsed.output.action);
 	if (!memberMay && !isAdminRole(role)) {
 		return rejected("Only an owner or admin can dismiss findings.", 403);
 	}
 	if (!parsed.success) {
-		return rejected(parsed.error.issues[0]?.message ?? "That isn't a change we know.");
+		return rejected(parsed.issues[0]?.message ?? "That isn't a change we know.");
 	}
-	const action = parsed.data;
+	const action = parsed.output;
 	if (action.action === "seen") {
 		await markFindingsSeen(db, workspaceId, member.user.id, action.at);
 		return { ok: true };

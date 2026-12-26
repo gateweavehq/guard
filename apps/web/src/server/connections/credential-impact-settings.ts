@@ -3,7 +3,7 @@ import {
 	parseRepositoryName,
 	type RepositoryName,
 } from "@gateweave/guard-scan";
-import { z } from "zod";
+import * as v from "valibot";
 import type { Database } from "../db";
 
 export interface CredentialImpactSettings {
@@ -11,43 +11,52 @@ export interface CredentialImpactSettings {
 	CREDENTIAL_IMPACT_SOURCE?: string | undefined;
 }
 
-const incidentMapping = z.strictObject({
-	issue: z.string().regex(/^SEC-[1-9][0-9]{0,5}$/),
+const incidentMapping = v.strictObject({
+	issue: v.pipe(v.string(), v.regex(/^SEC-[1-9][0-9]{0,5}$/)),
 	// Each source journal can contain up to 1000 revisions for one incident.
-	legacyRevision: z
-		.number()
-		.int()
-		.min(0)
-		.max(Number.MAX_SAFE_INTEGER - 1000),
+	legacyRevision: v.pipe(
+		v.number(),
+		v.safeInteger(),
+		v.minValue(0),
+		v.maxValue(Number.MAX_SAFE_INTEGER - 1000),
+	),
 });
 
-const sourceSchema = z.strictObject({
-	workspaceId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-	repositoryId: z.number().int().positive(),
-	repository: z.string().min(1).max(140),
-	componentLabels: z.record(
-		z
-			.string()
-			.max(64)
-			.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
-		z
-			.string()
-			.trim()
-			.min(1)
-			.max(80)
-			.refine((value) => !/[\p{Cc}\p{Cf}]/u.test(value)),
+const sourceSchema = v.strictObject({
+	workspaceId: v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{1,128}$/)),
+	repositoryId: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+	repository: v.pipe(v.string(), v.minLength(1), v.maxLength(140)),
+	componentLabels: v.pipe(
+		v.unknown(),
+		v.check((value) => !Array.isArray(value)),
+		v.record(
+			v.pipe(v.string(), v.maxLength(64), v.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)),
+			v.pipe(
+				v.string(),
+				v.trim(),
+				v.minLength(1),
+				v.maxLength(80),
+				v.check((value) => !/[\p{Cc}\p{Cf}]/u.test(value)),
+			),
+		),
 	),
-	projectionV2: z
-		.record(z.string().regex(credentialImpactIncidentId), incidentMapping)
-		.refine((value) => {
-			const entries = Object.values(value);
-			return (
-				entries.length >= 1 &&
-				entries.length <= 20 &&
-				new Set(entries.map(({ issue }) => issue)).size === entries.length
-			);
-		})
-		.optional(),
+	projectionV2: v.optional(
+		v.pipe(
+			v.pipe(
+				v.unknown(),
+				v.check((value) => !Array.isArray(value)),
+				v.record(v.pipe(v.string(), v.regex(credentialImpactIncidentId)), incidentMapping),
+			),
+			v.check((value) => {
+				const entries = Object.values(value);
+				return (
+					entries.length >= 1 &&
+					entries.length <= 20 &&
+					new Set(entries.map(({ issue }) => issue)).size === entries.length
+				);
+			}),
+		),
+	),
 });
 
 export interface CredentialImpactBinding {
@@ -55,7 +64,7 @@ export interface CredentialImpactBinding {
 	repositoryId: number;
 	repository: RepositoryName;
 	componentLabels: ReadonlyMap<string, string>;
-	projectionV2?: ReadonlyMap<string, z.infer<typeof incidentMapping>>;
+	projectionV2?: ReadonlyMap<string, v.InferOutput<typeof incidentMapping>>;
 }
 
 export function credentialImpactBinding(
@@ -64,9 +73,9 @@ export function credentialImpactBinding(
 	const configured = settings.CREDENTIAL_IMPACT_SOURCE;
 	if (!configured || configured.length > 65536) return null;
 	try {
-		const parsed = sourceSchema.safeParse(JSON.parse(configured));
+		const parsed = v.safeParse(sourceSchema, JSON.parse(configured));
 		if (!parsed.success) return null;
-		const { workspaceId, repositoryId, repository, componentLabels, projectionV2 } = parsed.data;
+		const { workspaceId, repositoryId, repository, componentLabels, projectionV2 } = parsed.output;
 		const name = parseRepositoryName(repository);
 		if (!name || repository !== `${name.owner}/${name.name}` || !Number.isSafeInteger(repositoryId))
 			return null;
