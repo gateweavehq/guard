@@ -209,12 +209,7 @@ export function checksOf(zone: ProtectionZoneView): Check[] {
 
 /** What a filter on the overview matches. */
 export type IssueId =
-	| "managed_off"
-	| "bot_off"
-	| "under_attack_on"
-	| "missing_waf"
-	| "missing_bot"
-	| "missing_level";
+	"managed_off" | "bot_off" | "under_attack_on" | "missing_waf" | "missing_bot" | "missing_level";
 
 export const ISSUE_IDS: readonly IssueId[] = [
 	"managed_off",

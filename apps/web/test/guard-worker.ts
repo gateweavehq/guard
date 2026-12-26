@@ -292,9 +292,14 @@ export async function startGuard(
 		const request = new Request(input, init);
 		const url = new URL(request.url);
 		if (isolate > 0) url.host = `${name}.test`;
+		// A browser's fetch says what mode it ran in, and older Miniflare added it for us. Better Auth
+		// answers with JSON only to `sec-fetch-mode: cors` (or `accept: application/json`), so say it
+		// here as a page's fetch would, unless the test set the header itself.
+		const sent = new Headers(request.headers);
+		if (!sent.has("sec-fetch-mode")) sent.set("sec-fetch-mode", request.mode);
 		const response = await mf.dispatchFetch(url, {
 			method: request.method,
-			headers: [...request.headers],
+			headers: [...sent],
 			body: request.body ? await request.arrayBuffer() : undefined,
 			redirect: "manual",
 		});
