@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { and, eq, exists, type SQL } from "drizzle-orm";
 import { isAdminRole, MEMBER_ROLES } from "../../lib/roles";
-import type { TrackActionInput } from "../../lib/track-schemas";
+import type { TrackActionInput } from "../../lib/track-input";
 import { db } from "../auth";
 import { tokenHint } from "../connections/tokens";
 import { schema } from "../db";

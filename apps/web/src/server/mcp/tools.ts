@@ -2,7 +2,7 @@ import { type CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
 	type ConnectionKind,
-	type FindingFilters,
+	type FindingFiltersOutput,
 	type FindingView,
 	MAX_DISMISS_REASON,
 	type ScanSummary,
@@ -45,7 +45,7 @@ export interface WorkspaceAccess {
 	/** The person's role in this workspace, which decides what the tools below may change. */
 	role: MemberRole;
 	findings(
-		filters: z.output<typeof FindingFilters>,
+		filters: FindingFiltersOutput,
 		window: FindingsWindow,
 	): Promise<{ total: number; findings: FindingView[] }>;
 	finding(id: string): Promise<FindingDetail | null>;

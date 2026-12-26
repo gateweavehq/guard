@@ -8,10 +8,10 @@ import { Label } from "#/components/ui/label";
 import { ConfirmDialog } from "#/components/workspace/confirm-dialog";
 import { isAdminRole, useMyRole, useWorkspace } from "#/components/workspace/context";
 import { Notice } from "#/components/workspace/notice";
+import type { ConnectionActionInput } from "#/lib/connection-input";
 import {
 	CLOUDFLARE_SCAN_DOCS,
 	type CloudflareScanView,
-	type ConnectionActionInput,
 	type ConnectionKind,
 	type ConnectionView,
 	changeConnections,

@@ -2,8 +2,8 @@ import { env } from "cloudflare:workers";
 import { parseRepositoryName } from "@gateweave/guard-scan";
 import { and, count, eq, sql } from "drizzle-orm";
 import type { z } from "zod";
+import { ConnectionAction } from "../../lib/connection-input";
 import {
-	ConnectionAction,
 	type ConnectionsPage,
 	type ConnectionView,
 	MAX_CONNECTIONS,
