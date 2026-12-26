@@ -29,6 +29,17 @@ export const STATUSES: readonly FindingStatus[] = ["open", "resolved", "dismisse
 /** How many findings one page of the workspace's Findings screen lists. */
 export const FINDINGS_PER_PAGE = 500;
 
+/** How long the text to look for in the findings may be. */
+export const MAX_FINDINGS_SEARCH = 200;
+
+/** The start of a text, as long as the findings can be searched for it. */
+export const searchableText = (text: string): string =>
+	text
+		.slice(0, MAX_FINDINGS_SEARCH)
+		// The cut can go through a character of two halves, and half of one has no address.
+		.replace(/[\uD800-\uDBFF]$/, "")
+		.trim();
+
 /**
  * The Findings page's filters, from its address or the API's query. One that is not right is dropped,
  * not refused. A page arrives as text, and is read as a number first.
@@ -38,7 +49,7 @@ export const FindingFilters = v.object({
 	source: optionalOrDropped(v.picklist(SOURCES)),
 	status: optionalOrDropped(v.picklist(["open", "resolved", "dismissed"])),
 	/** Text the title, site or kind has to contain, case aside (WEB-328 R4). */
-	q: optionalOrDropped(v.pipe(v.string(), v.maxLength(200))),
+	q: optionalOrDropped(v.pipe(v.string(), v.maxLength(MAX_FINDINGS_SEARCH))),
 	page: optionalOrDropped(
 		v.pipe(v.any(), v.transform(Number), v.number(), v.safeInteger(), v.minValue(1)),
 	),

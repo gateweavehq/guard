@@ -1,5 +1,5 @@
 import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-router";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { LiveButton } from "#/components/live-button";
 import { Button } from "#/components/ui/button";
@@ -26,6 +26,7 @@ import {
 	type FindingView,
 	getFindings,
 	MAX_DISMISS_REASON,
+	MAX_FINDINGS_SEARCH,
 	SEVERITIES,
 	SOURCES,
 	STATUSES,
@@ -172,6 +173,16 @@ function FindingsPage() {
 		});
 	}, []);
 
+	// The search can change without the field: with Ctrl K, a link or Back.
+	// Not when the page opens: somebody may have typed in it before React took over.
+	const searchField = useRef<HTMLInputElement>(null);
+	const shownSearch = useRef(filters.q);
+	useEffect(() => {
+		if (shownSearch.current === filters.q) return;
+		shownSearch.current = filters.q;
+		if (searchField.current) searchField.current.value = filters.q ?? "";
+	}, [filters.q]);
+
 	if (!page.hasConnections) {
 		return (
 			<div className="mx-auto max-w-4xl space-y-6 px-4 py-10 sm:px-6">
@@ -223,12 +234,13 @@ function FindingsPage() {
 					<Label htmlFor="filter-search">{TEXT.search}</Label>
 					<div className="flex gap-2">
 						<Input
+							ref={searchField}
 							id="filter-search"
 							name="q"
 							type="search"
 							defaultValue={filters.q ?? ""}
 							placeholder={TEXT.searchHint}
-							maxLength={200}
+							maxLength={MAX_FINDINGS_SEARCH}
 							autoComplete="off"
 							className="w-48 sm:w-64"
 						/>

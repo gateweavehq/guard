@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Search, Settings, UserPlus } from "lucide-react";
+import { MAX_FINDINGS_SEARCH, searchableText } from "#/lib/connections";
 import { isAdminRole, useMyRole, useWorkspace } from "./context";
 import { PAGES, SERVER_PAGE, SETTINGS_TABS } from "./pages";
 import { SearchDialog, type SearchGroup } from "./search-dialog";
@@ -12,7 +13,10 @@ const TEXT = {
 	start: "Start",
 	settings: "Settings",
 	invite: "Invite people",
-	findings: (text: string) => `Search findings for “${text}”`,
+	findings: (text: string) =>
+		text.length > MAX_FINDINGS_SEARCH
+			? `Search findings for the first ${MAX_FINDINGS_SEARCH} characters of this text`
+			: `Search findings for “${text}”`,
 };
 
 /** Guard's search: its pages and settings, and any other text in the findings. */
@@ -69,7 +73,12 @@ export function WorkspaceSearch({ onClose }: { onClose: () => void }) {
 				id: "findings-text",
 				label: TEXT.findings(text),
 				icon: Search,
-				run: () => void navigate({ to: "/$workspace/findings", params, search: { q: text } }),
+				run: () =>
+					void navigate({
+						to: "/$workspace/findings",
+						params,
+						search: { q: searchableText(text) },
+					}),
 			})}
 			onClose={onClose}
 		/>
