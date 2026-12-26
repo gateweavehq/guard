@@ -123,6 +123,12 @@ const weightOf = (failure: UpstreamFailure) => {
 	return at === -1 ? PRECEDENCE.length : at;
 };
 
+// The golden ratio spreads consecutive days' starts across any list without storing a cursor.
+export function firstZone(now: number, count: number): number {
+	const day = Math.floor(now / 86_400_000);
+	return Math.floor(((day * 0.618033988749895) % 1) * count);
+}
+
 /** Reads the DNSSEC state of each zone Traffic listed. Never fails the scan. */
 export async function readConnectionDnssec(
 	accountId: string,
@@ -140,7 +146,9 @@ export async function readConnectionDnssec(
 	const budget = AbortSignal.timeout(limits.budgetMs);
 	const signal = options.signal ? AbortSignal.any([options.signal, budget]) : budget;
 	type ZoneRead = { zone: Zone; dnssec: Dnssec } | { zone: Zone; failure: UpstreamFailure };
-	const read = await mapLimited(zones, limits.concurrency, async (zone): Promise<ZoneRead> => {
+	const first = firstZone(now, zones.length);
+	const { concurrency } = limits;
+	const read = await mapLimited(zones, first, concurrency, async (zone): Promise<ZoneRead> => {
 		if (budget.aborted) return { zone, failure: "unavailable" };
 		try {
 			return { zone, dnssec: await readDnssec({ token }, zone.id, { ...options, signal }) };
@@ -187,6 +195,7 @@ export async function readConnectionDnssec(
 /** `work` on each item, at most `limit` at once, the answers in the items' order. */
 async function mapLimited<T, R>(
 	items: readonly T[],
+	first: number,
 	limit: number,
 	work: (item: T) => Promise<R>,
 ): Promise<R[]> {
@@ -194,7 +203,7 @@ async function mapLimited<T, R>(
 	let next = 0;
 	const worker = async () => {
 		while (next < items.length) {
-			const at = next++;
+			const at = (first + next++) % items.length;
 			answers[at] = await work(items[at] as T);
 		}
 	};
