@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import type { TrackActionInput, TrackIntegrationView } from "./track-schemas";
+import type { TrackActionInput } from "./track-input";
+import type { TrackIntegrationView } from "./track-schemas";
 
 export * from "./track-schemas";
 

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { TrackActionInput } from "../src/lib/track-schemas";
+import type { TrackActionInput } from "../src/lib/track-input";
 import { sealToken, startWorld, type World } from "./connections-world";
 import { ACCOUNT_ID, bunLock, npmLock } from "./upstreams";
 

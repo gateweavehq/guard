@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import type { NotificationChangeInput } from "./notification-schemas";
+import type { NotificationChangeInput } from "./notification-input";
 
 export * from "./notification-schemas";
 
