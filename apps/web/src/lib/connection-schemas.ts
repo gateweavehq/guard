@@ -249,12 +249,7 @@ export interface CloudflareScanQuotaView {
  * they were.
  */
 export type CloudflareScanState =
-	| "completed"
-	| "running"
-	| "needs_permission"
-	| "quota_spent"
-	| "failed"
-	| "unconfirmed";
+	"completed" | "running" | "needs_permission" | "quota_spent" | "failed" | "unconfirmed";
 
 export interface CloudflareScanView {
 	state: CloudflareScanState;
