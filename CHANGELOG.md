@@ -10,6 +10,20 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-26
+
+### Fixed
+
+- **A search without a hit no longer says that everything is in order.** On the Findings page, a
+  search that matched nothing showed "No open findings. Everything Guard reads from your connections
+  is in order.", also with findings open. It now says "No findings match."
+  ([#154](https://github.com/gateweavehq/guard/pull/154))
+
+### If you run your own
+
+- There is no migration, and no new variable, secret or binding, so you can go back to 0.14.0
+  without losing anything.
+
 ## [0.14.0] - 2026-12-26
 
 The same problem on several sites is now one row, and the list can be searched.
