@@ -2,6 +2,7 @@ import {
 	addDays,
 	type ErrorDay,
 	type FetchOptions,
+	hostsWithoutRecords,
 	isMitigated,
 	listZones,
 	MAX_ZONES_PER_QUERY,
@@ -49,6 +50,10 @@ const ERROR_FLOOR = 100;
 const ERROR_SHARE = 0.01;
 const ERROR_HIGH_SHARE = 0.05;
 export const ERROR_KIND = "edge_5xx";
+/** Cloudflare's answer for a host name with no server behind it, which a scan's invented names get. */
+const NO_SERVER = 530;
+/** The host names with 530s whose DNS records one zone's scan looks up, the busiest first. */
+export const RECORD_LOOKUPS = 5;
 
 export const errorFingerprint = (accountId: string, zoneId: string) =>
 	`${trafficPrefix(accountId)}${ERROR_KIND}:${zoneId}`;
@@ -206,16 +211,28 @@ export function errorFinding(
 	accountId: string,
 	zone: { id: string; name: string },
 	day: ErrorDay,
+	withoutRecords: ReadonlySet<string> = new Set(),
 ): PresentFinding | null {
-	if (day.visits === 0) return null;
-	let errors = 0;
-	let top: ErrorDay["errors"][number] | undefined;
+	// A 530 on a name with no DNS record went to no site: a scan asked for a name it made up. It is
+	// left out of the errors and of the visits, so the share speaks of the site's own visitors.
+	let invented = 0;
+	const byStatus = new Map<number, number>();
 	for (const row of day.errors) {
-		errors += row.count;
-		if (!top || row.count > top.count) top = row;
+		if (row.status === NO_SERVER && withoutRecords.has(row.host)) invented += row.count;
+		else byStatus.set(row.status, (byStatus.get(row.status) ?? 0) + row.count);
+	}
+	const visits = day.visits - invented;
+	if (visits <= 0) return null;
+	let errors = 0;
+	let top: { status: number; count: number } | undefined;
+	for (const [status, count] of byStatus) {
+		errors += count;
+		if (!top || count > top.count || (count === top.count && status < top.status)) {
+			top = { status, count };
+		}
 	}
 	if (!top || errors < ERROR_FLOOR) return null;
-	const share = errors / day.visits;
+	const share = errors / visits;
 	if (share < ERROR_SHARE) return null;
 	const pct = (100 * share).toFixed(1);
 	return {
@@ -224,7 +241,7 @@ export function errorFinding(
 		severity: share >= ERROR_HIGH_SHARE ? "high" : "moderate",
 		kind: ERROR_KIND,
 		subject: zone.name,
-		title: `${pct}% of visitor requests to ${zone.name} ended in a server error yesterday: ${compact(errors)} of ${compact(day.visits)}, mostly ${top.status}`,
+		title: `${pct}% of visitor requests to ${zone.name} ended in a server error yesterday: ${compact(errors)} of ${compact(visits)}, mostly ${top.status}`,
 		url: `https://dash.cloudflare.com/${accountId}/${encodeURIComponent(zone.name)}/analytics/traffic`,
 		fixedVersion: null,
 		remediation:
@@ -463,14 +480,42 @@ export async function readConnectionTraffic(
 		}
 	});
 
+	// Where 530s would make a server error finding, the busiest of their host names are looked up in
+	// DNS. A zone whose records cannot be read (DNS › Read is optional) counts every error, as before.
+	const errorDay = (zoneId: string) => {
+		const result = errors.get(zoneId);
+		return result?.ok ? result.days.find((one) => one.day === yesterday) : undefined;
+	};
+	const withoutRecords = new Map<string, ReadonlySet<string>>();
+	const lookups = zones.flatMap((zone) => {
+		const day = errorDay(zone.id);
+		if (!day || !errorFinding(connection.target, zone, day)) return [];
+		const perHost = new Map<string, number>();
+		for (const row of day.errors) {
+			if (row.status === NO_SERVER) perHost.set(row.host, (perHost.get(row.host) ?? 0) + row.count);
+		}
+		const hosts = [...perHost]
+			.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+			.slice(0, RECORD_LOOKUPS)
+			.map(([host]) => host);
+		return hosts.length ? [{ zone, hosts }] : [];
+	});
+	await inParallel(lookups, PARALLEL, async ({ zone, hosts }) => {
+		try {
+			withoutRecords.set(zone.id, await hostsWithoutRecords(account, zone, hosts, options));
+		} catch (error) {
+			failureOf(error);
+		}
+	});
+
 	const findings: PresentFinding[] = [];
 	const kept: string[] = [];
 	for (const zone of zones) {
 		const result = errors.get(zone.id);
 		if (!result?.ok) kept.push(errorFingerprint(connection.target, zone.id));
 		else {
-			const day = result.days.find((one) => one.day === yesterday);
-			const found = day && errorFinding(connection.target, zone, day);
+			const day = errorDay(zone.id);
+			const found = day && errorFinding(connection.target, zone, day, withoutRecords.get(zone.id));
 			if (found) findings.push(found);
 		}
 		if (failures.has(zone.id)) {

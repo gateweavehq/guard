@@ -25,7 +25,8 @@ export interface FakeInsight {
 /** What a zone's security features did on one UTC day, as Cloudflare's analytics groups it. */
 export interface FakeDay {
 	visits?: number;
-	errors?: { edgeResponseStatus: number; count: number }[];
+	/** Server errors by status, on `host` or else the zone's own name. */
+	errors?: { edgeResponseStatus: number; host?: string; count: number }[];
 	actions: { action: string; source: string; count: number }[];
 	countries?: { name: string; action: string; count: number }[];
 	hosts?: { name: string; action: string; count: number }[];
@@ -85,6 +86,8 @@ export interface FakeZone {
 	dnssec?: { status: string; modified_on: string | null };
 	/** An HTTP status to answer the DNSSEC read with instead, such as 503. */
 	dnssecStatus?: number;
+	/** The names of the zone's DNS records, or undefined when the token may not read them (403). */
+	records?: string[];
 }
 
 interface FakeAccount {
@@ -199,6 +202,8 @@ export function startUpstreams() {
 	const advisories = new Map<string, FakeAdvisory>();
 	const seen: Seen[] = [];
 	const queries: SeenQuery[] = [];
+	/** Each DNS record name asked for, as `<zone id> <name>`. */
+	const recordLookups: string[] = [];
 	/** Set to make OSV fail, as when it is down. */
 	const osv = { down: false };
 	/** While set, Cloudflare answers only once it is done, as a slow account does. */
@@ -254,7 +259,12 @@ export function startUpstreams() {
 						{
 							zoneTag: tag,
 							visits: groups((day) => (day.visits === undefined ? [] : [{ count: day.visits }])),
-							errors: groups((day) => day.errors ?? []),
+							errors: groups((day) =>
+								(day.errors ?? []).map(({ host, ...row }) => ({
+									...row,
+									clientRequestHTTPHost: host ?? zone.name,
+								})),
+							),
 						},
 					];
 				return [
@@ -409,6 +419,15 @@ export function startUpstreams() {
 						result: { id: "security_level", value: zone.securityLevel },
 					}),
 				);
+			case "dns_records": {
+				if (!zone.records) return Response.json({ success: false }, { status: 403 });
+				const name = new URL(request.url).searchParams.get("name");
+				recordLookups.push(`${zone.id} ${name}`);
+				const result = zone.records
+					.filter((one) => one === name)
+					.map((one) => ({ id: "r", name: one, type: "A", content: "192.0.2.1" }));
+				return Response.json({ success: true, result });
+			}
 			case "dnssec":
 				if (zone.dnssecStatus) return new Response(null, { status: zone.dnssecStatus });
 				return zone.dnssec
@@ -699,6 +718,7 @@ export function startUpstreams() {
 		seen,
 		/** The GraphQL queries among them, with their variables. */
 		queries,
+		recordLookups,
 		hosts,
 		/** The Worker's settings that point it here. */
 		settings: {

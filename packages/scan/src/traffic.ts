@@ -328,7 +328,8 @@ export type ZoneTraffic = ZoneDays<TrafficDay>;
 export interface ErrorDay {
 	day: string;
 	visits: number;
-	errors: { status: number; count: number }[];
+	/** By status and by the host name the request asked for, which a scan may invent. */
+	errors: { status: number; host: string; count: number }[];
 }
 
 export type ZoneErrors = ZoneDays<ErrorDay>;
@@ -355,7 +356,11 @@ const trafficZone = z.object({
 const errorZone = z.object({
 	zoneTag: z.string(),
 	visits: groups({ date }),
-	errors: groups({ date, edgeResponseStatus: z.number().int().min(500).max(599) }),
+	errors: groups({
+		date,
+		edgeResponseStatus: z.number().int().min(500).max(599),
+		clientRequestHTTPHost: z.string(),
+	}),
 });
 
 // Workers Cache API and Early Hints cache misses can appear as 504s that no visitor saw.
@@ -369,7 +374,7 @@ const ERRORS_QUERY = `query($account: string!, $zones: [string!], $since: Time!,
         orderBy: [count_DESC]) { count dimensions { date } }
       errors: httpRequestsAdaptiveGroups(limit: 1000,
         filter: { datetime_geq: $since, datetime_lt: $until, requestSource: "eyeball", edgeResponseStatus_geq: 500 },
-        orderBy: [count_DESC]) { count dimensions { date edgeResponseStatus } }
+        orderBy: [count_DESC]) { count dimensions { date edgeResponseStatus clientRequestHTTPHost } }
     } } } }`;
 
 /**
@@ -497,7 +502,11 @@ export function readErrors(
 		};
 		for (const { count, dimensions } of zone.visits) rowsOf(dimensions.date).visits += count;
 		for (const { count, dimensions } of zone.errors) {
-			rowsOf(dimensions.date).errors.push({ status: dimensions.edgeResponseStatus, count });
+			rowsOf(dimensions.date).errors.push({
+				status: dimensions.edgeResponseStatus,
+				host: dimensions.clientRequestHTTPHost,
+				count,
+			});
 		}
 		return [...days.values()].sort((a, b) => compare(a.day, b.day));
 	});
