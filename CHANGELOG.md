@@ -10,6 +10,30 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-26
+
+Fewer false alarms from scans for host names that do not exist, and pages that load less.
+
+### Fixed
+
+- **A scan for invented host names no longer looks like a broken site.** Cloudflare answers a name
+  with no server behind it with 530, so a scan that asked for `app.<your zone>` could raise "8.6% of
+  visitor requests ended in a server error" while no visitor met one. A 530 on a host name without a
+  DNS record is now left out of the errors and of the visits. This needs Zone › DNS › Read, the
+  optional permission the DNSSEC check uses; a token without it counts every error, as before.
+  ([#147](https://github.com/gateweavehq/guard/pull/147))
+
+### Changed
+
+- **Every page loads about 24 kB less JavaScript (gzip).** The library that checks input on the
+  server is no longer sent to the browser. ([#146](https://github.com/gateweavehq/guard/pull/146))
+
+### If you run your own
+
+- There is no migration, and no new variable, secret or binding, so you can go back to 0.13.1
+  without losing anything.
+- To get the first fix, check that the token of your Cloudflare connection has Zone › DNS › Read.
+
 ## [0.13.1] - 2026-12-25
 
 A fix for the tab's title: the sign-in page and the other pages no longer show the title of the page
