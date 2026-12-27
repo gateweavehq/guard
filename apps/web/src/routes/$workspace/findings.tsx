@@ -2,6 +2,7 @@ import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-rout
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { LiveButton } from "#/components/live-button";
+import { RelativeTime } from "#/components/time";
 import { Button } from "#/components/ui/button";
 import {
 	Dialog,
@@ -31,7 +32,6 @@ import {
 	SOURCES,
 	STATUSES,
 } from "#/lib/connections";
-import { formatDateTime, formatRelative } from "#/lib/dates";
 import { FINDINGS_SEEN_EVENT, isNewSince } from "#/lib/new-findings";
 import { formatNumber } from "#/lib/numbers";
 import { safeTrackHref, type TrackStatusView } from "#/lib/track";
@@ -609,9 +609,7 @@ function FindingRow({
 			)}
 			<p className="text-xs text-muted-foreground">
 				{TEXT.connection(finding.connectionName)} ·{" "}
-				<span title={formatDateTime(finding.firstSeenAt)}>
-					{TEXT.firstSeen(formatRelative(finding.firstSeenAt))}
-				</span>
+				<RelativeTime at={finding.firstSeenAt} words={TEXT.firstSeen} />
 				{finding.source === "dependency" &&
 					` · ${finding.fixedVersion ? TEXT.fixedIn(finding.fixedVersion) : TEXT.noFix}`}
 				{finding.status === "resolved" && ` · ${TEXT.resolvedNote}`}
