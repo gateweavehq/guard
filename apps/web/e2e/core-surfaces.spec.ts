@@ -143,7 +143,7 @@ test.describe("in a browser far from the server, in another language", () => {
 	test("pages keep the server's page and show the reader's times", async ({ page }) => {
 		// As when minutes pass between the server's page and the browser's first render of it.
 		await page.clock.setSystemTime(Date.now() + 5 * 60_000);
-		for (const path of ["connections", "protection", "settings/members"]) {
+		for (const path of ["connections", "protection", "findings", "settings/members"]) {
 			await page.goto(`/${slug}/${path}`);
 			await waitForHydration(page);
 			const times = page.getByRole("main").locator("time[title]");
