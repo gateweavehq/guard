@@ -414,7 +414,16 @@ describe("reporting findings to a Track source", () => {
 			fixed: "4.17.21",
 		});
 		const connection = (await world.connectGithub("acme/shop", gh)).connection;
-		expect((await world.changeTrack(world.owner, { action: "source", connectionId: connection.id, address, key })).status).toBe(200);
+		expect(
+			(
+				await world.changeTrack(world.owner, {
+					action: "source",
+					connectionId: connection.id,
+					address,
+					key,
+				})
+			).status,
+		).toBe(200);
 		const track = world.upstream.track;
 		expect(track.events).toHaveLength(1);
 		const firstKey = track.events[0]?.key ?? "";

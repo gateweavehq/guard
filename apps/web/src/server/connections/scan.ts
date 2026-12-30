@@ -596,10 +596,9 @@ async function apply(
 			gone.map((row) => row.id),
 			IDS_PER_STATEMENT,
 		).map((ids) => resolve.bind(finished, connection.id, JSON.stringify(ids))),
-		...chunks(
-			[...new Set([...reported.values()].map((row) => row.id))],
-			IDS_PER_STATEMENT,
-		).map((ids) => keepMovedKey.bind(connection.id, JSON.stringify(ids))),
+		...chunks([...new Set([...reported.values()].map((row) => row.id))], IDS_PER_STATEMENT).map(
+			(ids) => keepMovedKey.bind(connection.id, JSON.stringify(ids)),
+		),
 		db.$client
 			.prepare(
 				`UPDATE connection SET last_scan_at = ?1, last_scan_outcome = 'ok', next_scan_at = ?2,
