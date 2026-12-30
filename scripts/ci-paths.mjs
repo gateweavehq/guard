@@ -36,14 +36,14 @@ function affectsCheckOnly(path) {
 /** Which jobs must run for a complete list of changed paths. */
 export function jobsFor(paths) {
 	const changed = [...new Set(paths.map((path) => path.toLowerCase()))];
-	if (!changed.length) return { check: true, e2e: true, complete: false };
+	if (!changed.length) return { code: true, e2e: true, complete: false };
 	const effects = changed.map((path) => ({
 		path,
-		check: !affectsNeitherJob(path),
+		code: !affectsNeitherJob(path),
 		e2e: !affectsNeitherJob(path) && !affectsCheckOnly(path),
 	}));
 	return {
-		check: effects.some((effect) => effect.check),
+		code: effects.some((effect) => effect.code),
 		e2e: effects.some((effect) => effect.e2e),
 		complete: true,
 	};
@@ -84,18 +84,18 @@ export async function pullRequestPaths(repo, number, token) {
 async function main() {
 	const [repo, number] = process.argv.slice(2);
 	const token = process.env.GH_TOKEN;
-	let jobs = { check: true, e2e: true };
+	let jobs = { code: true, e2e: true };
 	try {
 		if (!repo || !number || !token)
 			throw new Error("usage: GH_TOKEN=… node scripts/ci-paths.mjs <owner/repo> <number>");
 		const paths = await pullRequestPaths(repo, number, token);
 		jobs = jobsFor(paths);
-		console.error(`ci-paths: ${paths.length} changed paths; check=${jobs.check}, e2e=${jobs.e2e}`);
+		console.error(`ci-paths: ${paths.length} changed paths; code=${jobs.code}, e2e=${jobs.e2e}`);
 	} catch (error) {
 		// Missing evidence never skips a job: an API or pagination failure runs the full CI.
 		console.error(`ci-paths: ${error.message}; running every job`);
 	}
-	console.log(`check=${jobs.check}`);
+	console.log(`code=${jobs.code}`);
 	console.log(`e2e=${jobs.e2e}`);
 }
 

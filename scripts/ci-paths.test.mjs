@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { jobsFor } from "./ci-paths.mjs";
 
 test("documentation and repository metadata run neither job", () => {
-	assert.deepEqual(jobsFor(["docs/self-hosting.md"]), { check: false, e2e: false, complete: true });
+	assert.deepEqual(jobsFor(["docs/self-hosting.md"]), { code: false, e2e: false, complete: true });
 	assert.deepEqual(jobsFor(["README.md", ".github/CODEOWNERS", ".vscode/settings.json"]), {
-		check: false,
+		code: false,
 		e2e: false,
 		complete: true,
 	});
@@ -13,16 +13,16 @@ test("documentation and repository metadata run neither job", () => {
 
 test("other workflow files run neither job, but the CI workflow and selector run both", () => {
 	assert.deepEqual(jobsFor([".github/workflows/deploy.yml", ".gitleaks.toml"]), {
-		check: false,
+		code: false,
 		e2e: false,
 		complete: true,
 	});
 	assert.deepEqual(jobsFor([".github/workflows/ci.yml"]), {
-		check: true,
+		code: true,
 		e2e: true,
 		complete: true,
 	});
-	assert.deepEqual(jobsFor(["scripts/ci-paths.mjs"]), { check: true, e2e: true, complete: true });
+	assert.deepEqual(jobsFor(["scripts/ci-paths.mjs"]), { code: true, e2e: true, complete: true });
 });
 
 test("unit-test and script-only changes do not run browser tests", () => {
@@ -32,7 +32,7 @@ test("unit-test and script-only changes do not run browser tests", () => {
 		"packages/scan/test/traffic.test.ts",
 		"scripts/update-copy.mjs",
 	]) {
-		assert.deepEqual(jobsFor([path]), { check: true, e2e: false, complete: true }, path);
+		assert.deepEqual(jobsFor([path]), { code: true, e2e: false, complete: true }, path);
 	}
 });
 
@@ -46,15 +46,15 @@ test("application, end-to-end, dependency and unknown paths run both jobs", () =
 		"wrangler.jsonc",
 		"made-up-directory/file.txt",
 	]) {
-		assert.deepEqual(jobsFor([path]), { check: true, e2e: true, complete: true }, path);
+		assert.deepEqual(jobsFor([path]), { code: true, e2e: true, complete: true }, path);
 	}
 });
 
 test("one affecting path is enough, and an empty list fails closed", () => {
 	assert.deepEqual(jobsFor(["docs/quickstart.md", "apps/web/test/app.test.ts"]), {
-		check: true,
+		code: true,
 		e2e: false,
 		complete: true,
 	});
-	assert.deepEqual(jobsFor([]), { check: true, e2e: true, complete: false });
+	assert.deepEqual(jobsFor([]), { code: true, e2e: true, complete: false });
 });
