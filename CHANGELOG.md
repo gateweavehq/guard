@@ -10,6 +10,25 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-30
+
+### Fixed
+
+- **The menu on a phone says whether it is open, and Escape closes it.** A screen reader heard the
+  same words before and after the button was pressed.
+  ([#173](https://github.com/gateweavehq/guard/pull/173))
+- **Clicks work while a page switches to your local time.** If the time on a page changed as it
+  opened, Guard could redraw the page and miss your first click. This also affected the time a
+  finding was first seen.
+  ([#163](https://github.com/gateweavehq/guard/pull/163), [#166](https://github.com/gateweavehq/guard/pull/166))
+- **Numbers keep the same format as the page opens.** On Traffic, Findings, Connections and
+  Settings, a count such as 1,234 now keeps its comma regardless of your browser language.
+  ([#166](https://github.com/gateweavehq/guard/pull/166))
+
+### If you run your own
+
+- No database migration or configuration changes are needed. You can go back to 0.15.0.
+
 ## [0.15.0] - 2026-12-26
 
 Ctrl K finds pages, settings and findings, and the server error finding leaves out names that do not
