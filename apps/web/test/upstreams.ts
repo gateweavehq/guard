@@ -7,6 +7,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { compareVersions, parseVersion } from "@gateweave/guard-scan";
 import { startFakeTrack } from "./fake-track";
 
 export const ACCOUNT_ID = "023e105f4ecef8ad9ca31a8372d0c353";
@@ -653,12 +654,20 @@ export function startUpstreams() {
 	async function osvAnswer(request: Request, path: string): Promise<Response> {
 		if (osv.down) return new Response(null, { status: 503 });
 		if (path === "/v1/querybatch") {
-			const { queries } = (await request.json()) as { queries: { package: { name: string } }[] };
+			const { queries } = (await request.json()) as {
+				queries: { package: { name: string }; version?: string }[];
+			};
 			return Response.json({
 				results: queries.map((query) => {
-					const found = [...advisories.values()].filter(
-						(advisory) => advisory.packageName === query.package.name,
-					);
+					const found = [...advisories.values()].filter((advisory) => {
+						if (advisory.packageName !== query.package.name) return false;
+						// The real OSV answers only the advisories whose ranges hold the version asked
+						// about; matching the name alone would call a fixed version vulnerable.
+						const version = parseVersion(query.version ?? "");
+						const fixed = parseVersion(advisory.fixed);
+						if (version === null || fixed === null) return true;
+						return compareVersions(version, fixed) < 0;
+					});
 					return found.length > 0
 						? { vulns: found.map((advisory) => ({ id: advisory.id, modified: "m" })) }
 						: {};

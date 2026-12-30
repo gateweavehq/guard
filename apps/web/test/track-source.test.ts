@@ -191,6 +191,18 @@ describe("reporting findings to a Track source", () => {
 			.bind(moved?.id ?? "")
 			.first<{ source_key: string | null }>();
 		expect(stored?.source_key).toBe(firstKey);
+
+		// When the problem is fixed in the new lockfile, its clear still goes under the key
+		// Track knows, the issue closes once, and no second signal appears.
+		repository.lockfiles["bun.lock"] = bunLock({ lodash: "4.17.21" });
+		await world.scanDue([connection.id]);
+		expect(track.events.map((event) => `${event.key}:${event.state}`)).toEqual([
+			`${firstKey}:open`,
+			`${firstKey}:open`,
+			`${firstKey}:cleared`,
+		]);
+		expect([...track.signals.keys()]).toEqual([firstKey]);
+		expect([...track.signals.values()]).toEqual(["cleared"]);
 	});
 
 	it("restores open after Track applied a dismissal whose acknowledgement was lost", async () => {
