@@ -1,8 +1,11 @@
-import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound, useLocation, useRouter } from "@tanstack/react-router";
+import { createServerFn } from "@tanstack/react-start";
+import { ChevronRight, ListFilter, Search } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { findingCount, sitePreview } from "#/components/findings-summary";
 import { LiveButton } from "#/components/live-button";
-import { RelativeTime } from "#/components/time";
+import { RelativeTime, ShortDate } from "#/components/time";
 import { Button } from "#/components/ui/button";
 import {
 	Dialog,
@@ -34,12 +37,15 @@ import {
 } from "#/lib/connections";
 import { FINDINGS_SEEN_EVENT, isNewSince } from "#/lib/new-findings";
 import { formatNumber } from "#/lib/numbers";
+import { requiredText } from "#/lib/server-input";
 import { safeTrackHref, type TrackStatusView } from "#/lib/track";
 import { cn } from "#/lib/utils";
 
 /** Everything this screen says, in one place, so it can be translated without hunting for it. */
 const TEXT = {
 	title: "Findings",
+	latestScan: (when: string) => `Last scan ${when}`,
+	noScans: "No scans yet",
 	empty: "No findings yet.",
 	hint: "Connect a Cloudflare account or a GitHub repository to start.",
 	toConnections: "Connections",
@@ -50,6 +56,8 @@ const TEXT = {
 	noMatch: "No findings match.",
 	noMatchHint: "Try other words or filters.",
 	filters: "Filters",
+	filter: "Filter",
+	clear: "Clear all",
 	severity: "Severity",
 	source: "Source",
 	status: "Status",
@@ -70,13 +78,13 @@ const TEXT = {
 		FindingStatus,
 		string
 	>,
-	showing: (first: string, last: string, total: string) => `Showing ${first}–${last} of ${total}.`,
-	count: (total: string) => `${total} found.`,
+	showing: (first: string, last: string, total: string) => `Showing ${first}–${last} of ${total}`,
 	pages: "Pages",
 	previous: "Previous",
 	next: "Next",
 	page: (page: string) => `Page ${page}`,
 	firstSeen: (when: string) => `First seen ${when}`,
+	lastSeen: (when: string) => `Last seen ${when}`,
 	connection: (name: string) => `From ${name}`,
 	fixedIn: (version: string) => `Fixed in ${version}`,
 	noFix: "No fix is known for every version installed.",
@@ -116,7 +124,7 @@ const TEXT = {
 	fixSent: "Agents asked. Its trigger takes it from there.",
 	fixWaiting: "Track keeps the label as a proposal for a person to accept first.",
 	search: "Search",
-	searchHint: "In the title, the site or the kind.",
+	searchHint: "Title, site or kind",
 	searchGo: "Search",
 	sites: (count: string) => `${count} sites`,
 	sitesList: "Sites with this finding",
@@ -125,14 +133,37 @@ const TEXT = {
 	toTrackSettings: "Settings",
 };
 
+// The last sighting of a finding can be older than a scan that found nothing.
+// Only send the time to the page, without the connection details or token hints.
+const getLastScan = createServerFn({ method: "GET" })
+	.validator(requiredText)
+	.handler(async ({ data: slug }) => {
+		const { currentMember } = await import("#/server/access");
+		const member = await currentMember(slug);
+		if (!member) return null;
+		const { db } = await import("#/server/auth");
+		const { schema } = await import("#/server/db");
+		const { eq, max } = await import("drizzle-orm");
+		const { connection } = schema;
+		const row = await db
+			.select({ latest: max(connection.lastScanAt) })
+			.from(connection)
+			.where(eq(connection.organizationId, member.membership.workspaceId))
+			.get();
+		return row?.latest?.getTime() ?? null;
+	});
+
 export const Route = createFileRoute("/$workspace/findings")({
 	head: () => ({ meta: [{ title: `${TEXT.title} · Gateweave Guard` }] }),
 	validateSearch: FindingFilters,
 	loaderDeps: ({ search }) => ({ filters: search }),
 	loader: async ({ params, deps }) => {
-		const page = await getFindings({ data: { slug: params.workspace, filters: deps.filters } });
+		const [page, lastScanAt] = await Promise.all([
+			getFindings({ data: { slug: params.workspace, filters: deps.filters } }),
+			getLastScan({ data: params.workspace }),
+		]);
 		if (!page) throw notFound();
-		return page;
+		return { ...page, lastScanAt };
 	},
 	component: FindingsPage,
 	notFoundComponent: () => <Notice title={TEXT.missing}>{TEXT.missingHint}</Notice>,
@@ -148,11 +179,11 @@ const remediationLabel = (source: FindingView["remediationSource"]) =>
 	}:`;
 
 const SEVERITY_STYLE: Record<FindingSeverity, string> = {
-	critical: "bg-destructive text-destructive-foreground",
-	high: "bg-destructive/15 text-destructive",
-	moderate: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
-	low: "bg-muted text-muted-foreground",
-	unknown: "bg-muted text-muted-foreground",
+	critical: "bg-red-700 text-white dark:bg-red-400 dark:text-zinc-950",
+	high: "bg-destructive/15 text-red-800 dark:text-red-300",
+	moderate: "bg-amber-500/15 text-amber-800 dark:text-amber-400",
+	low: "bg-muted text-foreground",
+	unknown: "bg-muted text-foreground",
 };
 
 function FindingsPage() {
@@ -163,6 +194,18 @@ function FindingsPage() {
 	// What was new when this page opened stays marked while it is open, through filters and
 	// dismissals. Leaving and coming back starts from what was seen by then.
 	const [seenAt] = useState(page.seenAt);
+	const [filtersOpen, setFiltersOpen] = useState(false);
+	const hash = useLocation({ select: (location) => location.hash });
+
+	// Client-side navigation can reach a hash after the browser tried to reveal it.
+	useEffect(() => {
+		if (!hash.startsWith("finding-")) return;
+		const target = document.getElementById(hash);
+		if (!target) return;
+		const group = target.closest("details");
+		if (group) group.open = true;
+		target.scrollIntoView({ block: "nearest" });
+	}, [hash]);
 
 	// Opening Findings is what clears the badge. It is said once the page is on screen, not in the
 	// loader, which also runs when a link is only hovered.
@@ -204,8 +247,9 @@ function FindingsPage() {
 	}
 
 	const status = filters.status ?? "open";
-	const filtered =
-		filters.severity !== undefined || filters.source !== undefined || filters.q !== undefined;
+	const selected = [filters.severity, filters.source, status !== "open"].filter(Boolean).length;
+	const filtered = selected > 0 || !!filters.q;
+	const count = findingCount(page.total, page.members);
 	const pageNumber = page.page;
 	const first = (pageNumber - 1) * FINDINGS_PER_PAGE + 1;
 	const last = (pageNumber - 1) * FINDINGS_PER_PAGE + page.groups.length;
@@ -213,10 +257,19 @@ function FindingsPage() {
 	const hasNext = last < page.total;
 	const searchPage = (page: number) => (page > 1 ? page : undefined);
 	return (
-		<div className="mx-auto max-w-4xl space-y-6 px-4 py-10 sm:px-6">
-			<h1 className="text-xl font-semibold tracking-tight">{TEXT.title}</h1>
+		<div className="mx-auto max-w-4xl space-y-4 px-4 py-6 sm:px-6 sm:py-10">
+			<header className="flex flex-wrap items-baseline justify-between gap-2">
+				<h1 className="text-xl font-semibold tracking-tight">{TEXT.title}</h1>
+				<p className="text-xs text-muted-foreground">
+					{page.lastScanAt === null ? (
+						TEXT.noScans
+					) : (
+						<RelativeTime at={page.lastScanAt} words={TEXT.latestScan} />
+					)}
+				</p>
+			</header>
 			<form
-				className="flex flex-wrap items-end gap-4"
+				className="flex flex-col gap-3 lg:flex-row lg:items-end lg:gap-4"
 				aria-label={TEXT.filters}
 				onSubmit={(event) => {
 					event.preventDefault();
@@ -230,8 +283,10 @@ function FindingsPage() {
 					});
 				}}
 			>
-				<div className="space-y-1.5">
-					<Label htmlFor="filter-search">{TEXT.search}</Label>
+				<div className="min-w-0 flex-1 space-y-1.5">
+					<Label className="sr-only sm:not-sr-only" htmlFor="filter-search">
+						{TEXT.search}
+					</Label>
 					<div className="flex gap-2">
 						<Input
 							ref={searchField}
@@ -242,64 +297,113 @@ function FindingsPage() {
 							placeholder={TEXT.searchHint}
 							maxLength={MAX_FINDINGS_SEARCH}
 							autoComplete="off"
-							className="w-48 sm:w-64"
+							className="min-w-0 flex-1"
 						/>
-						<Button type="submit" variant="outline" size="sm" className="h-9">
-							{TEXT.searchGo}
+						<Button
+							type="submit"
+							variant="outline"
+							size="sm"
+							className="size-9 p-0 sm:w-auto sm:px-3"
+						>
+							<Search aria-hidden className="sm:hidden" />
+							<span className="sr-only sm:not-sr-only">{TEXT.searchGo}</span>
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							className="h-9 md:hidden"
+							aria-controls="finding-filters"
+							aria-expanded={filtersOpen}
+							onClick={() => setFiltersOpen((open) => !open)}
+						>
+							<ListFilter aria-hidden />
+							{TEXT.filter}
+							{selected > 0 && (
+								<span className="rounded bg-primary px-1.5 text-primary-foreground">
+									{formatNumber(selected)}
+								</span>
+							)}
 						</Button>
 					</div>
 				</div>
-				<Filter
-					label={TEXT.severity}
-					value={filters.severity ?? ""}
-					options={SEVERITIES.map((value) => [value, TEXT.severities[value]])}
-					onChange={(value) =>
-						navigate({
-							search: (prev) => ({
-								...prev,
-								severity: (value || undefined) as FindingSeverity | undefined,
-								page: undefined,
-							}),
-						})
-					}
-				/>
-				<Filter
-					label={TEXT.source}
-					value={filters.source ?? ""}
-					options={SOURCES.map((value) => [value, TEXT.sources[value]])}
-					onChange={(value) =>
-						navigate({
-							search: (prev) => ({
-								...prev,
-								source: (value || undefined) as FindingSource | undefined,
-								page: undefined,
-							}),
-						})
-					}
-				/>
-				<Filter
-					label={TEXT.status}
-					value={status}
-					options={STATUSES.map((value) => [value, TEXT.statuses[value]])}
-					anyLabel={null}
-					onChange={(value) =>
-						navigate({
-							search: (prev) => ({ ...prev, status: value as FindingStatus, page: undefined }),
-						})
-					}
-				/>
+				<div
+					id="finding-filters"
+					className={cn(
+						"flex-wrap items-end gap-3 md:flex lg:gap-4",
+						filtersOpen ? "flex" : "hidden",
+					)}
+				>
+					<Filter
+						label={TEXT.severity}
+						value={filters.severity ?? ""}
+						options={SEVERITIES.map((value) => [value, TEXT.severities[value]])}
+						onChange={(value) =>
+							navigate({
+								search: (prev) => ({
+									...prev,
+									severity: (value || undefined) as FindingSeverity | undefined,
+									page: undefined,
+								}),
+							})
+						}
+					/>
+					<Filter
+						label={TEXT.source}
+						value={filters.source ?? ""}
+						options={SOURCES.map((value) => [value, TEXT.sources[value]])}
+						onChange={(value) =>
+							navigate({
+								search: (prev) => ({
+									...prev,
+									source: (value || undefined) as FindingSource | undefined,
+									page: undefined,
+								}),
+							})
+						}
+					/>
+					<Filter
+						label={TEXT.status}
+						value={status}
+						options={STATUSES.map((value) => [value, TEXT.statuses[value]])}
+						anyLabel={null}
+						onChange={(value) =>
+							navigate({
+								search: (prev) => ({ ...prev, status: value as FindingStatus, page: undefined }),
+							})
+						}
+					/>
+				</div>
 			</form>
+			<div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+				<p role="status" className="text-muted-foreground">
+					{page.total > page.groups.length
+						? TEXT.showing(formatNumber(first), formatNumber(last), count)
+						: count}
+				</p>
+				{filtered && (
+					<Button
+						type="button"
+						variant="link"
+						className="h-auto p-0 text-sm"
+						onClick={() => {
+							if (searchField.current) {
+								searchField.current.value = "";
+								searchField.current.focus();
+							}
+							navigate({ search: {} });
+						}}
+					>
+						{TEXT.clear}
+					</Button>
+				)}
+			</div>
 			{page.groups.length === 0 ? (
 				<Notice title={status === "open" && !filtered ? TEXT.noOpen : TEXT.noMatch}>
 					{status === "open" && !filtered ? TEXT.noOpenHint : TEXT.noMatchHint}
 				</Notice>
 			) : (
 				<>
-					<p className="text-sm text-muted-foreground">
-						{page.total > page.groups.length
-							? TEXT.showing(formatNumber(first), formatNumber(last), formatNumber(page.total))
-							: TEXT.count(formatNumber(page.total))}
-					</p>
 					{!page.track.configured && !page.track.sourceMode && status === "open" && (
 						<ConnectTrackLine />
 					)}
@@ -357,8 +461,68 @@ function FindingsPage() {
 	);
 }
 
-/** The same finding of several sites in one row (WEB-328 R4): header once, the sites it is on,
- * and each site's own row with its actions inside the disclosure. */
+function NewBadge() {
+	return (
+		<span
+			title={TEXT.newHint}
+			className="rounded bg-primary px-1.5 py-0.5 text-xs font-medium text-primary-foreground"
+		>
+			{TEXT.new}
+		</span>
+	);
+}
+
+function FindingHeading({
+	finding,
+	isNew,
+	sites,
+}: {
+	finding: FindingView;
+	isNew: boolean;
+	sites?: number;
+}) {
+	return (
+		<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+			<span
+				className={cn(
+					"rounded px-1.5 py-0.5 text-xs font-medium",
+					SEVERITY_STYLE[finding.severity],
+				)}
+			>
+				{TEXT.severities[finding.severity]}
+			</span>
+			{isNew && <NewBadge />}
+			<span className="order-last w-full wrap-anywhere font-medium sm:order-none sm:w-auto">
+				{finding.title}
+			</span>
+			{sites && (
+				<span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground">
+					{TEXT.sites(formatNumber(sites))}
+				</span>
+			)}
+		</span>
+	);
+}
+
+function Guidance({ finding }: { finding: FindingView }) {
+	return (
+		<>
+			{finding.remediation && (
+				<p className="wrap-anywhere text-sm">
+					<span className="font-medium">{remediationLabel(finding.remediationSource)}</span>{" "}
+					{finding.remediation}
+				</p>
+			)}
+			{finding.remediationKey && (
+				<p className="wrap-anywhere text-xs text-muted-foreground">
+					{TEXT.receivedKey}: <code className="font-mono">{finding.remediationKey}</code>
+				</p>
+			)}
+		</>
+	);
+}
+
+/** A group shares its title and severity. Advice can still vary by site. */
 function GroupedFindingRow({
 	group,
 	seenAt,
@@ -368,46 +532,51 @@ function GroupedFindingRow({
 	seenAt: number;
 	track: TrackStatusView;
 }) {
-	const first = group.members[0] ?? group.members.at(-1);
+	const [first] = group.members;
 	if (!first) return null;
 	const anyNew = group.members.some((member) => isNewSince(member, seenAt));
+	const sharedConnection = group.members.every(
+		(member) => member.connectionId === first.connectionId,
+	);
+	const sharedAdvice = group.members.every(
+		(member) =>
+			member.remediation === first.remediation &&
+			member.remediationSource === first.remediationSource &&
+			member.remediationKey === first.remediationKey,
+	);
 	return (
-		<li className="p-4">
+		<li>
 			<details className="group/details">
-				<summary className="cursor-pointer list-none space-y-1 [&::-webkit-details-marker]:hidden">
-					<div className="flex flex-wrap items-center gap-2">
-						<span
-							className={cn(
-								"rounded px-1.5 py-0.5 text-xs font-medium",
-								SEVERITY_STYLE[first.severity],
-							)}
-						>
-							{TEXT.severities[first.severity]}
+				<summary className="flex cursor-pointer list-none items-start gap-2 rounded-md p-4 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+					<span className="min-w-0 flex-1 space-y-1">
+						<FindingHeading finding={first} isNew={anyNew} sites={group.members.length} />
+						<span className="block wrap-anywhere text-sm text-muted-foreground group-open/details:hidden">
+							{sitePreview(group.members)}
 						</span>
-						{anyNew && (
-							<span
-								title={TEXT.newHint}
-								className="rounded bg-primary px-1.5 py-0.5 text-xs font-medium text-primary-foreground"
-							>
-								{TEXT.new}
-							</span>
-						)}
-						<p className="wrap-anywhere font-medium">{first.title}</p>
-						<span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
-							{TEXT.sites(formatNumber(group.members.length))}
-						</span>
-					</div>
-					<p className="wrap-anywhere text-sm text-muted-foreground">
-						{group.members.map((member) => member.subject).join(", ")}
-					</p>
+					</span>
+					<ChevronRight
+						aria-hidden
+						className="size-5 shrink-0 text-muted-foreground transition-transform group-open/details:rotate-90 motion-reduce:transition-none"
+					/>
 				</summary>
-				<ul className="mt-2 divide-y rounded-md border">
+				{sharedConnection && (
+					<p className="wrap-anywhere px-4 pb-2 text-xs text-muted-foreground">
+						{TEXT.connection(first.connectionName)}
+					</p>
+				)}
+				{sharedAdvice && (first.remediation || first.remediationKey) && (
+					<div className="space-y-1 px-4 pb-3">
+						<Guidance finding={first} />
+					</div>
+				)}
+				<ul aria-label={TEXT.sitesList} className="mx-4 divide-y border-t">
 					{group.members.map((member) => (
 						<FindingRow
 							key={member.id}
 							finding={member}
 							isNew={isNewSince(member, seenAt)}
 							track={track}
+							group={{ sharedAdvice, sharedConnection }}
 						/>
 					))}
 				</ul>
@@ -478,20 +647,53 @@ function ConnectTrackLine() {
 	);
 }
 
+function FindingDetails({
+	finding,
+	grouped = false,
+	showConnection = true,
+}: {
+	finding: FindingView;
+	grouped?: boolean;
+	showConnection?: boolean;
+}) {
+	return (
+		<p className="wrap-anywhere text-xs text-muted-foreground">
+			{showConnection && `${TEXT.connection(finding.connectionName)} · `}
+			{grouped ? (
+				<>
+					<ShortDate at={finding.firstSeenAt} words={TEXT.firstSeen} /> ·{" "}
+					<ShortDate at={finding.lastSeenAt} words={TEXT.lastSeen} />
+				</>
+			) : (
+				<RelativeTime at={finding.firstSeenAt} words={TEXT.firstSeen} />
+			)}
+			{finding.source === "dependency" &&
+				` · ${finding.fixedVersion ? TEXT.fixedIn(finding.fixedVersion) : TEXT.noFix}`}
+			{finding.status === "resolved" && ` · ${TEXT.resolvedNote}`}
+		</p>
+	);
+}
+
 function FindingRow({
 	finding,
 	isNew,
 	track,
+	group,
 }: {
 	finding: FindingView;
 	isNew: boolean;
 	track: TrackStatusView;
+	group?: { sharedAdvice: boolean; sharedConnection: boolean };
 }) {
 	const { slug } = useWorkspace();
 	const router = useRouter();
 	const canManage = isAdminRole(useMyRole());
 	const [dismissing, setDismissing] = useState(false);
 	const href = safeHref(finding.url);
+	const grouped = !!group;
+	const actionStyle = grouped
+		? ({ variant: "link", size: "sm", className: "h-7 px-0 text-xs" } as const)
+		: ({ variant: "outline", size: "sm" } as const);
 
 	async function undismiss() {
 		const result = await changeFindings(slug, { action: "undismiss", id: finding.id });
@@ -525,33 +727,35 @@ function FindingRow({
 		!link?.fixRequested;
 
 	return (
-		<li id={`finding-${finding.id}`} className="scroll-mt-4 space-y-2 p-4">
-			<div className="flex flex-wrap items-start justify-between gap-3">
+		<li
+			id={`finding-${finding.id}`}
+			className={cn("scroll-mt-4 space-y-2 target:bg-accent", grouped ? "py-2.5" : "p-4")}
+		>
+			<div
+				className={cn(
+					"flex flex-wrap justify-between",
+					grouped ? "items-center gap-x-3 gap-y-1" : "items-start gap-3",
+				)}
+			>
 				<div className="min-w-0 space-y-1">
-					<div className="flex flex-wrap items-center gap-2">
-						<span
-							className={cn(
-								"rounded px-1.5 py-0.5 text-xs font-medium",
-								SEVERITY_STYLE[finding.severity],
-							)}
-						>
-							{TEXT.severities[finding.severity]}
-						</span>
-						{isNew && (
-							<span
-								title={TEXT.newHint}
-								className="rounded bg-primary px-1.5 py-0.5 text-xs font-medium text-primary-foreground"
-							>
-								{TEXT.new}
-							</span>
-						)}
-						<p className="wrap-anywhere font-medium">{finding.title}</p>
-					</div>
-					<p className="wrap-anywhere text-sm text-muted-foreground">{finding.subject}</p>
+					{grouped ? (
+						<>
+							<p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
+								<span className="wrap-anywhere">{finding.subject}</span>
+								{isNew && <NewBadge />}
+							</p>
+							<FindingDetails finding={finding} grouped showConnection={!group?.sharedConnection} />
+						</>
+					) : (
+						<>
+							<FindingHeading finding={finding} isNew={isNew} />
+							<p className="wrap-anywhere text-sm text-muted-foreground">{finding.subject}</p>
+						</>
+					)}
 				</div>
-				<div className="flex flex-wrap items-center gap-2">
+				<div className={cn("flex flex-wrap items-center", grouped ? "gap-x-3 gap-y-1" : "gap-2")}>
 					{href && (
-						<Button asChild variant="outline" size="sm">
+						<Button asChild {...actionStyle}>
 							<a href={href} target="_blank" rel="noreferrer noopener">
 								{TEXT.openIn[finding.source]}
 							</a>
@@ -561,7 +765,7 @@ function FindingRow({
 						<span className="text-sm text-muted-foreground">{TEXT.filing}</span>
 					)}
 					{link && link.state !== "filing" && trackHref && (
-						<Button asChild variant="outline" size="sm">
+						<Button asChild {...actionStyle}>
 							<a href={trackHref} target="_blank" rel="noreferrer noopener">
 								{link.state === "proposed"
 									? TEXT.proposed
@@ -575,45 +779,29 @@ function FindingRow({
 						<span className="text-sm text-muted-foreground">{TEXT.proposed}</span>
 					)}
 					{!link && open && track.configured && (
-						<LiveButton variant="outline" size="sm" onClick={() => inTrack("file")}>
+						<LiveButton {...actionStyle} onClick={() => inTrack("file")}>
 							{TEXT.fileInTrack}
 						</LiveButton>
 					)}
 					{askFix && (
-						<LiveButton variant="outline" size="sm" onClick={() => inTrack("ask-fix")}>
+						<LiveButton {...actionStyle} onClick={() => inTrack("ask-fix")}>
 							{TEXT.askFix}
 						</LiveButton>
 					)}
 					{canManage && finding.status !== "dismissed" && (
-						<Button variant="outline" size="sm" onClick={() => setDismissing(true)}>
+						<Button {...actionStyle} onClick={() => setDismissing(true)}>
 							{TEXT.dismiss}
 						</Button>
 					)}
 					{canManage && finding.status === "dismissed" && (
-						<LiveButton variant="outline" size="sm" onClick={undismiss}>
+						<LiveButton {...actionStyle} onClick={undismiss}>
 							{TEXT.undismiss}
 						</LiveButton>
 					)}
 				</div>
 			</div>
-			{finding.remediation && (
-				<p className="wrap-anywhere text-sm">
-					<span className="font-medium">{remediationLabel(finding.remediationSource)}</span>{" "}
-					{finding.remediation}
-				</p>
-			)}
-			{finding.remediationKey && (
-				<p className="wrap-anywhere text-xs text-muted-foreground">
-					{TEXT.receivedKey}: <code className="font-mono">{finding.remediationKey}</code>
-				</p>
-			)}
-			<p className="text-xs text-muted-foreground">
-				{TEXT.connection(finding.connectionName)} ·{" "}
-				<RelativeTime at={finding.firstSeenAt} words={TEXT.firstSeen} />
-				{finding.source === "dependency" &&
-					` · ${finding.fixedVersion ? TEXT.fixedIn(finding.fixedVersion) : TEXT.noFix}`}
-				{finding.status === "resolved" && ` · ${TEXT.resolvedNote}`}
-			</p>
+			{!group?.sharedAdvice && <Guidance finding={finding} />}
+			{!grouped && <FindingDetails finding={finding} />}
 			{link?.fixRequested && (
 				<p className="wrap-anywhere text-sm text-muted-foreground">{TEXT.fixAsked}</p>
 			)}

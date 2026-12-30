@@ -72,6 +72,54 @@ test("the findings page lists the seeded findings", async ({ page }) => {
 	await expect(page.getByText("E2E finding: minor cipher note")).toBeVisible();
 });
 
+test("a link opens the right group and scrolls to the finding on a phone", async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(`/${slug}/findings#finding-e2e-site-11`);
+	await waitForHydration(page);
+	const group = page.locator("details").filter({ has: page.locator("#finding-e2e-site-11") });
+	await expect(group).toHaveJSProperty("open", true);
+	const target = page.locator("#finding-e2e-site-11");
+	await expect(target).toBeInViewport();
+	await expect(target.getByText("site-11.example")).toBeVisible();
+	await expect(target.getByRole("button", { name: "Dismiss" })).toBeVisible();
+	await expect(page.getByText("2 groups · 13 findings")).toBeVisible();
+	await expect(group.getByText("E2E finding: TLS 1.0 still on", { exact: true })).toHaveCount(1);
+	const summary = group.locator("summary");
+	await summary.press("Space");
+	await expect(target).toBeHidden();
+	await expect(summary).toContainText("and 9 more");
+	await expect(summary).not.toContainText("site-11.example");
+	await summary.press("Enter");
+	await expect(target).toBeVisible();
+});
+
+test("phone filters keep their values in the address and can be cleared while folded", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(`/${slug}/findings`);
+	await waitForHydration(page);
+	const filter = page.getByRole("button", { name: /^Filter/ });
+	const severity = page.getByLabel("Severity", { exact: true });
+	await expect(severity).toBeHidden();
+	await expect(page.getByRole("searchbox", { name: "Search" })).toBeVisible();
+	await filter.click();
+	await severity.selectOption("low");
+	await expect(page).toHaveURL(/severity=low/);
+	await expect(page.getByText("1 found.", { exact: true })).toBeVisible();
+	await expect(page.getByText(/^Last scan /)).toBeVisible();
+	await filter.click();
+	await expect(severity).toBeHidden();
+	await expect(filter).toContainText("1");
+	await page.getByRole("button", { name: "Clear all" }).click();
+	await expect(page).toHaveURL(new RegExp(`/${slug}/findings$`));
+	await expect(page.getByText("2 groups · 13 findings")).toBeVisible();
+	await page.goBack();
+	await expect(filter).toContainText("1");
+	await filter.click();
+	await expect(severity).toHaveValue("low");
+});
+
 test("the search field on the findings page follows a search made with Ctrl K", async ({
 	page,
 }) => {
