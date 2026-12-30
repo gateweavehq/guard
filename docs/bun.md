@@ -10,7 +10,7 @@ bun install --frozen-lockfile
 bun run verify
 ```
 
-Use `bun run <script>`, with `run`. `bun build`, `bun test` and `bun check` without it are commands
+Always use `bun run <script>`, with `run`. `bun build`, `bun test` and `bun check` without it are commands
 of Bun's own, and `bun test` would run Guard's Vitest suites without their setup.
 
 A command for one package names its folder: `bun run --cwd apps/web test`.
