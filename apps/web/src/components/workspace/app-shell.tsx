@@ -41,12 +41,26 @@ const TEXT = {
 export function AppShell({ children }: { children: ReactNode }) {
 	const { name } = useWorkspace();
 	const [menuOpen, setMenuOpen] = useState(false);
+	const menuButton = useRef<HTMLButtonElement>(null);
 	const search = useSearch(loadSearch);
 	const pathname = useRouterState({ select: (state) => state.location.pathname });
 
 	// On small screens the sidebar is an overlay; close it once the user has gone somewhere.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: runs on navigation by design.
 	useEffect(() => setMenuOpen(false), [pathname]);
+
+	// Escape closes the overlay and hands the focus back to the button that opened it,
+	// so a keyboard user is not left on something that just slid off screen.
+	useEffect(() => {
+		if (!menuOpen) return;
+		const close = (event: KeyboardEvent) => {
+			if (event.key !== "Escape") return;
+			setMenuOpen(false);
+			menuButton.current?.focus();
+		};
+		window.addEventListener("keydown", close);
+		return () => window.removeEventListener("keydown", close);
+	}, [menuOpen]);
 
 	return (
 		<div className="flex h-dvh overflow-hidden">
@@ -59,6 +73,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 				/>
 			)}
 			<aside
+				id="workspace-sidebar"
 				className={cn(
 					"fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r bg-background transition-[translate,visibility] md:static md:w-60 md:translate-x-0",
 					// Out of sight it is also out of reach of the keyboard and a screen reader.
@@ -75,9 +90,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 			<div className="flex min-w-0 flex-1 flex-col">
 				<div className="flex h-12 shrink-0 items-center gap-2 border-b px-2 md:hidden">
 					<Button
+						ref={menuButton}
 						variant="ghost"
 						size="icon"
 						aria-label="Open menu"
+						aria-expanded={menuOpen}
+						aria-controls="workspace-sidebar"
 						onClick={() => setMenuOpen(true)}
 					>
 						<Menu />

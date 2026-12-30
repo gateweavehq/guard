@@ -11,11 +11,42 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.paths.outputs.code }}
+      e2e: ${{ steps.paths.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - id: paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "e2e=true" >> "$GITHUB_OUTPUT"
+          else
+            node scripts/ci-paths.mjs "$GITHUB_REPOSITORY" "$PR_NUMBER" >> "$GITHUB_OUTPUT"
+          fi
+
   check:
+    needs: changes
+    # The required check must report even when change detection itself fails.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
+      - name: Require the change detection
+        if: needs.changes.result != 'success'
+        run: |
+          echo "::error::The changes job ended as '${{ needs.changes.result }}', so nothing was checked."
+          exit 1
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
@@ -33,29 +64,52 @@ jobs:
       - name: Lint and format
         run: bun run check
       - name: Typecheck
+        if: needs.changes.outputs.code != 'false'
         run: bun run typecheck
       - name: Test
+        if: needs.changes.outputs.code != 'false'
         run: bun run test
       - name: Build
+        if: needs.changes.outputs.code != 'false'
         run: bun run build
+      - name: Report unaffected files
+        if: needs.changes.outputs.code == 'false'
+        run: echo "No changed path can affect typecheck, tests or the Worker build."
 
   e2e:
+    needs: changes
+    # The required check must report even when change detection itself fails.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Require the change detection
+        if: needs.changes.result != 'success'
+        run: |
+          echo "::error::The changes job ended as '${{ needs.changes.result }}', so browser tests did not run."
+          exit 1
       - uses: actions/checkout@v7
+        if: needs.changes.outputs.e2e != 'false'
       - uses: actions/setup-node@v7
+        if: needs.changes.outputs.e2e != 'false'
         with:
           node-version-file: .node-version
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: needs.changes.outputs.e2e != 'false'
         with:
           bun-version: "1.5.0"
-      - run: bun install --frozen-lockfile
+      - if: needs.changes.outputs.e2e != 'false'
+        run: bun install --frozen-lockfile
       - name: Install Chromium
+        if: needs.changes.outputs.e2e != 'false'
         # With the system libraries it needs. When the runner can't reach Ubuntu's package mirror,
         # as happens, Chromium alone: the runner's image has Chrome, and so the same libraries.
         run: |
           timeout 180 bun run --cwd apps/web playwright install --with-deps chromium ||
             bun run --cwd apps/web playwright install chromium
       - name: Browser tests
+        if: needs.changes.outputs.e2e != 'false'
         run: bun run --cwd apps/web test:e2e
+      - name: Report unaffected files
+        if: needs.changes.outputs.e2e == 'false'
+        run: echo "No changed path can affect the browser build or its Playwright tests."
