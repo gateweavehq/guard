@@ -7,7 +7,7 @@ import { devtools } from "@tanstack/devtools-vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
-import { devSecrets } from "./scripts/dev-secrets";
+import { devSecrets } from "./scripts/dev-secrets.ts";
 
 export default defineConfig(({ command }) => ({
 	resolve: { tsconfigPaths: true },

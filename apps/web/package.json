@@ -8,7 +8,7 @@
 		"dev": "vite dev --port 4760 --strictPort",
 		"dev:setup": "node scripts/dev-setup.mjs",
 		"build": "vite build",
-		"preview": "vite preview",
+		"preview": "vite preview --port 4761 --strictPort",
 		"deploy": "node scripts/deploy.mjs",
 		"deploy:guard:cloud": "node scripts/check-cloud-secrets.mjs",
 		"deploy:staging": "vite build --mode staging && wrangler deploy --cwd ../..",
