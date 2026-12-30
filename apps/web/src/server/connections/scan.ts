@@ -241,6 +241,9 @@ interface Known {
 	track_filed_at: number | null;
 	track_filed_by: string | null;
 	fix_requested_at: number | null;
+	source_key: string | null;
+	source_state: string | null;
+	source_attempt_at: number | null;
 }
 
 /**
@@ -458,7 +461,7 @@ async function apply(
 ): Promise<ScanResult> {
 	const { results: known } = await db.$client
 		.prepare(
-			"SELECT id, fingerprint, resolved_at, raised_at, subject, source, kind, dismissed_at, dismissed_by, dismiss_reason, track_state, track_issue_key, track_issue_url, track_filed_at, track_filed_by, fix_requested_at FROM finding WHERE connection_id = ?1 AND source <> 'credential-incident'",
+			"SELECT id, fingerprint, resolved_at, raised_at, subject, source, kind, dismissed_at, dismissed_by, dismiss_reason, track_state, track_issue_key, track_issue_url, track_filed_at, track_filed_by, fix_requested_at, source_key, source_state, source_attempt_at FROM finding WHERE connection_id = ?1 AND source <> 'credential-incident'",
 		)
 		.bind(connection.id)
 		.all<Known>();
@@ -489,11 +492,23 @@ async function apply(
 		),
 		files,
 	);
+	// A finding Track knows as an event keeps that key when the problem moves lockfiles, so its
+	// issue moves with it instead of closing beside a copy (GRD-48). The key moves along a chain
+	// of lockfiles: the first one the events went under stays the finding's own.
+	const reported = movedFrom(
+		added,
+		known.flatMap((row) =>
+			row.source_state !== null ? { ...row, at: row.source_attempt_at ?? 0 } : [],
+		),
+		files,
+	);
 	/** What people did with the same problem in a lockfile that is gone. */
 	const carried = (fingerprint: string) => {
 		const from = dismissed.get(fingerprint);
 		const issue = filed.get(fingerprint);
+		const events = reported.get(fingerprint);
 		return {
+			sourceKey: events ? (events.source_key ?? events.fingerprint) : undefined,
 			dismissedAt: from?.dismissed_at,
 			dismissedBy: from?.dismissed_by,
 			dismissReason: from?.dismiss_reason,
@@ -526,14 +541,15 @@ async function apply(
 		`INSERT INTO finding (id, organization_id, connection_id, fingerprint, source, severity, kind,
 			subject, title, url, fixed_version, remediation, remediation_key, first_seen_at, last_seen_at, raised_at, notified_at,
 			dismissed_at, dismissed_by, dismiss_reason,
-			track_state, track_issue_key, track_issue_url, track_filed_at, track_filed_by, fix_requested_at)
+			track_state, track_issue_key, track_issue_url, track_filed_at, track_filed_by, fix_requested_at, source_key)
 		SELECT json_extract(value, '$.id'), ?1, ?2, json_extract(value, '$.fingerprint'),
 			json_extract(value, '$.source'), json_extract(value, '$.severity'), json_extract(value, '$.kind'),
 			json_extract(value, '$.subject'), json_extract(value, '$.title'), json_extract(value, '$.url'),
 			json_extract(value, '$.fixedVersion'), json_extract(value, '$.remediation'), json_extract(value, '$.remediationKey'), ?3, ?3, json_extract(value, '$.raisedAt'), ?5,
 			json_extract(value, '$.dismissedAt'), json_extract(value, '$.dismissedBy'), json_extract(value, '$.dismissReason'),
 			json_extract(value, '$.trackState'), json_extract(value, '$.trackIssueKey'), json_extract(value, '$.trackIssueUrl'),
-			json_extract(value, '$.trackFiledAt'), json_extract(value, '$.trackFiledBy'), json_extract(value, '$.fixRequestedAt')
+			json_extract(value, '$.trackFiledAt'), json_extract(value, '$.trackFiledBy'), json_extract(value, '$.fixRequestedAt'),
+			json_extract(value, '$.sourceKey')
 		FROM json_each(?4) WHERE true
 		ON CONFLICT (organization_id, fingerprint) DO UPDATE SET
 			severity = excluded.severity, kind = excluded.kind, subject = excluded.subject,
@@ -545,6 +561,13 @@ async function apply(
 	const resolve = db.$client.prepare(
 		`UPDATE finding SET resolved_at = ?1
 		WHERE connection_id = ?2 AND resolved_at IS NULL AND id IN (SELECT value FROM json_each(?3))`,
+	);
+	// A row whose key moved to the finding that carries on reports nothing more of its own: its
+	// 'cleared' would close the issue the same problem lives on in the lockfile that replaced it.
+	// The key's last word stands, so the row reads as if its clear was already confirmed.
+	const keepMovedKey = db.$client.prepare(
+		`UPDATE finding SET source_state = 'cleared', source_severity = severity, source_unconfirmed = 0
+		WHERE connection_id = ?1 AND id IN (SELECT value FROM json_each(?2))`,
 	);
 	await db.$client.batch([
 		...chunks(seen.findings, FINDINGS_PER_STATEMENT).map((chunk) =>
@@ -573,6 +596,10 @@ async function apply(
 			gone.map((row) => row.id),
 			IDS_PER_STATEMENT,
 		).map((ids) => resolve.bind(finished, connection.id, JSON.stringify(ids))),
+		...chunks(
+			[...new Set([...reported.values()].map((row) => row.id))],
+			IDS_PER_STATEMENT,
+		).map((ids) => keepMovedKey.bind(connection.id, JSON.stringify(ids))),
 		db.$client
 			.prepare(
 				`UPDATE connection SET last_scan_at = ?1, last_scan_outcome = 'ok', next_scan_at = ?2,

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { origin, startWorld, type World } from "./connections-world";
-import { ACCOUNT_ID, npmLock } from "./upstreams";
+import { ACCOUNT_ID, bunLock, npmLock } from "./upstreams";
 
 const key = `gws_${"A".repeat(43)}`;
 const agent = `gwt_${"B".repeat(43)}`;
@@ -400,5 +400,55 @@ describe("reporting findings to a Track source", () => {
 			fixLabel: "agent",
 		} as const;
 		expect((await world.changeTrack(world.owner, legacy)).status).toBe(200);
+	});
+	it("keeps one Track issue when a repository trades its lockfile for another (GRD-48)", async () => {
+		const gh = "github_pat_moveabcdefghijklmnopqrGH7X";
+		const repository = world.upstream.addRepository("acme/shop", gh, 42, {
+			"package-lock.json": npmLock({ lodash: "4.17.20" }),
+		});
+		world.upstream.addAdvisory({
+			id: "GHSA-lodash",
+			packageName: "lodash",
+			severity: "HIGH",
+			summary: "Prototype pollution in lodash",
+			fixed: "4.17.21",
+		});
+		const connection = (await world.connectGithub("acme/shop", gh)).connection;
+		expect((await world.changeTrack(world.owner, { action: "source", connectionId: connection.id, address, key })).status).toBe(200);
+		const track = world.upstream.track;
+		expect(track.events).toHaveLength(1);
+		const firstKey = track.events[0]?.key ?? "";
+		expect(firstKey).not.toBe("");
+		expect(track.events[0]?.state).toBe("open");
+
+		// The repository trades npm for Bun: the same problem is seen under another fingerprint.
+		repository.lockfiles = { "bun.lock": bunLock({ lodash: "4.17.20" }) };
+		await world.scanDue([connection.id]);
+
+		// The issue the problem lives under moves with it: nothing clears the old key, and the
+		// open that the new finding sends goes under it. No event names the bun.lock fingerprint.
+		expect(track.events.map((event) => event.state)).toEqual(["open", "open"]);
+		expect(new Set(track.events.map((event) => event.key))).toEqual(new Set([firstKey]));
+		const rows = await world.guard.db
+			.prepare(
+				"SELECT fingerprint, source_key, resolved_at FROM finding WHERE connection_id = ?1 ORDER BY first_seen_at",
+			)
+			.bind(connection.id)
+			.all<{ fingerprint: string; source_key: string | null; resolved_at: number | null }>();
+		expect(rows.results).toHaveLength(2);
+		const [oldRow, newRow] = rows.results;
+		expect(oldRow?.resolved_at).not.toBeNull();
+		expect(oldRow?.source_key).toBeNull();
+		expect(newRow?.resolved_at).toBeNull();
+		expect(newRow?.fingerprint).not.toBe(firstKey);
+		expect(newRow?.source_key).toBe(firstKey);
+
+		// When the problem is fixed, its clear still goes under the key Track knows, and the issue closes.
+		repository.lockfiles = { "bun.lock": bunLock({ lodash: "4.17.21" }) };
+		await world.scanDue([connection.id]);
+		expect(track.events.map((event) => event.state)).toEqual(["open", "open", "cleared"]);
+		expect(track.events.at(-1)?.key).toBe(firstKey);
+		expect([...track.signals.keys()]).toEqual([firstKey]);
+		expect([...track.signals.values()]).toEqual(["cleared"]);
 	});
 });

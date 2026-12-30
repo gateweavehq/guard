@@ -1,0 +1,1 @@
+ALTER TABLE `finding` ADD `source_key` text;

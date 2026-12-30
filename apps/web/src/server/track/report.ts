@@ -112,7 +112,9 @@ export async function reportFindings(
 				(row.sourceAttemptAt ?? 0) + 1,
 			);
 			const body = eventBody(
-				row,
+				// A finding that carried on from a lockfile that is gone keeps the key Track knows
+				// the problem under, so its issue moves with it rather than opening beside it.
+				{ ...row, fingerprint: row.sourceKey ?? row.fingerprint },
 				current,
 				sentAt,
 				`${claim.guardOrigin}/${encodeURIComponent(target.slug)}/findings#finding-${row.id}`,

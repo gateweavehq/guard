@@ -168,6 +168,12 @@ export const finding = sqliteTable(
 		trackState: text("track_state", { enum: TRACK_STATES }),
 		trackIssueKey: text("track_issue_key"),
 		trackIssueUrl: text("track_issue_url"),
+		/**
+		 * The key this finding's events go to Track under, when it is not its own fingerprint: a
+		 * repository that changes its package manager keeps the problem's issue, so the key of the
+		 * lockfile that is gone moves to the finding that carries on from it (GRD-48).
+		 */
+		sourceKey: text("source_key"),
 		sourceState: text("source_state"),
 		sourceSeverity: text("source_severity"),
 		sourceRejected: text("source_rejected"),
