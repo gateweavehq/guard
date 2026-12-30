@@ -19,9 +19,11 @@ const EVENTS_PER_RUN = 150;
 /** How long a connection waits after Track says it doesn't know the key. */
 const AFTER_UNKNOWN_KEY = 3_600_000;
 
-// A resolved finding whose key an unresolved one took over has no clear to send: the signal never
-// cleared in Track, it only moved to the replacement row. Without this the replacement would close
-// the signal's issue and open it again.
+// Of the resolved rows that share one signal key only the last one reports the clear: the rows
+// before it handed the key on when their lockfile went away, so their own clear never happened in
+// Track — the signal only moved. Without this a fix after a lockfile change closes the issue twice.
+// An unresolved holder still suppresses every donor, as before: a move is not a clear. A repository
+// that moves back reopens the first row instead of adding one, so its donor is never the last.
 const superseded = sql`(
 	${finding.resolvedAt} IS NULL OR NOT EXISTS (
 		SELECT 1 FROM finding AS replacement
@@ -29,7 +31,9 @@ const superseded = sql`(
 			AND replacement.id <> ${finding.id}
 			AND coalesce(replacement.source_key, replacement.fingerprint) =
 				coalesce(${finding.sourceKey}, ${finding.fingerprint})
-			AND replacement.resolved_at IS NULL
+			AND (replacement.resolved_at IS NULL
+				OR replacement.resolved_at > ${finding.resolvedAt}
+				OR (replacement.resolved_at = ${finding.resolvedAt} AND replacement.id > ${finding.id}))
 	)
 )`;
 

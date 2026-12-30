@@ -191,6 +191,70 @@ describe("reporting findings to a Track source", () => {
 			.bind(moved?.id ?? "")
 			.first<{ source_key: string | null }>();
 		expect(stored?.source_key).toBe(firstKey);
+
+		// When the problem is fixed in the new lockfile, its clear still goes under the key
+		// Track knows, the issue closes once, and no second signal appears.
+		repository.lockfiles["bun.lock"] = bunLock({ lodash: "4.17.21" });
+		await world.scanDue([connection.id]);
+		expect(track.events.map((event) => `${event.key}:${event.state}`)).toEqual([
+			`${firstKey}:open`,
+			`${firstKey}:open`,
+			`${firstKey}:cleared`,
+		]);
+		expect([...track.signals.keys()]).toEqual([firstKey]);
+		expect([...track.signals.values()]).toEqual(["cleared"]);
+	});
+
+	it("keeps the issue open when the repository moves back to the old lockfile", async () => {
+		const track = world.upstream.track;
+		const gh = "github_pat_ghp_abcdefghijklmnopqrGH7X";
+		const installed = { lodash: "4.17.20" };
+		const repository = world.upstream.addRepository("acme/shop", gh, 42, {
+			"package-lock.json": npmLock(installed),
+		});
+		world.upstream.addAdvisory({
+			id: "GHSA-lodash",
+			packageName: "lodash",
+			severity: "HIGH",
+			summary: "Prototype pollution in lodash",
+			fixed: "4.17.21",
+		});
+		const { connection } = await world.connectGithub("acme/shop", gh);
+		expect(
+			(
+				await world.changeTrack(world.owner, {
+					action: "source",
+					connectionId: connection.id,
+					address,
+					key,
+				})
+			).status,
+		).toBe(200);
+		const firstKey = track.events[0]?.key;
+
+		delete repository.lockfiles["package-lock.json"];
+		repository.lockfiles["bun.lock"] = bunLock(installed);
+		await world.scanDue([connection.id]);
+		expect(track.events.map((event) => event.state)).toEqual(["open", "open"]);
+
+		// Back on npm the first row opens again: it never cleared in Track, so it has nothing
+		// to say, and the replacement's end is no clear either while the first row holds the key.
+		delete repository.lockfiles["bun.lock"];
+		repository.lockfiles["package-lock.json"] = npmLock(installed);
+		await world.scanDue([connection.id]);
+		expect(track.events.map((event) => event.state)).toEqual(["open", "open"]);
+		expect([...track.signals.keys()]).toEqual([firstKey]);
+		expect([...track.signals.values()]).toEqual(["open"]);
+
+		// Fixed there at last, exactly one clear closes the issue.
+		repository.lockfiles["package-lock.json"] = npmLock({ lodash: "4.17.21" });
+		await world.scanDue([connection.id]);
+		expect(track.events.map((event) => `${event.key}:${event.state}`)).toEqual([
+			`${firstKey}:open`,
+			`${firstKey}:open`,
+			`${firstKey}:cleared`,
+		]);
+		expect([...track.signals.values()]).toEqual(["cleared"]);
 	});
 
 	it("restores open after Track applied a dismissal whose acknowledgement was lost", async () => {

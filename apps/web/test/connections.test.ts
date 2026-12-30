@@ -849,10 +849,12 @@ describe("scanning a repository", () => {
 	it("records an outage of OSV and changes no finding", async () => {
 		const repository = world.upstream.repositories.get("acme/shop");
 		if (!repository) throw new Error("expected the repository");
-		const { results } = (await world.guard.db.prepare("SELECT id FROM connection").all()) as {
-			results: { id: string }[];
-		};
-		const id = results[0]?.id ?? "";
+		// The shared world holds acme/yarn's connection too, and a plain scan of the
+		// connection table follows no usable order: name the repository's own row.
+		const row = await world.guard.db
+			.prepare("SELECT id FROM connection WHERE github_repository_id = 42")
+			.first<{ id: string }>();
+		const id = row?.id ?? "";
 		repository.lockfiles["package-lock.json"] = npmLock({ lodash: "4.17.20" });
 		world.upstream.addAdvisory({
 			id: "GHSA-lodash",
