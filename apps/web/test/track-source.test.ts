@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { origin, startWorld, type World } from "./connections-world";
-import { ACCOUNT_ID, npmLock } from "./upstreams";
+import { ACCOUNT_ID, bunLock, npmLock } from "./upstreams";
 
 const key = `gws_${"A".repeat(43)}`;
 const agent = `gwt_${"B".repeat(43)}`;
@@ -142,6 +142,57 @@ describe("reporting findings to a Track source", () => {
 		await world.scanDue([id]);
 		expect(track.events.map((e) => e.state)).toEqual(["open", "open", "cleared"]);
 	});
+	it("keeps one Track issue when a repository changes package manager", async () => {
+		const track = world.upstream.track;
+		const gh = "github_pat_ghp_abcdefghijklmnopqrGH7X";
+		const installed = { lodash: "4.17.20" };
+		const repository = world.upstream.addRepository("acme/shop", gh, 42, {
+			"package-lock.json": npmLock(installed),
+		});
+		world.upstream.addAdvisory({
+			id: "GHSA-lodash",
+			packageName: "lodash",
+			severity: "HIGH",
+			summary: "Prototype pollution in lodash",
+			fixed: "4.17.21",
+		});
+		const { connection } = await world.connectGithub("acme/shop", gh);
+		expect(
+			(
+				await world.changeTrack(world.owner, {
+					action: "source",
+					connectionId: connection.id,
+					address,
+					key,
+				})
+			).status,
+		).toBe(200);
+		expect(track.events.map((event) => event.state)).toEqual(["open"]);
+		const firstKey = track.events[0]?.key;
+		expect(track.signalIssues.size).toBe(1);
+
+		delete repository.lockfiles["package-lock.json"];
+		repository.lockfiles["bun.lock"] = bunLock(installed);
+		await world.scanDue([connection.id]);
+
+		expect(track.events.map((event) => `${event.key}:${event.state}`)).toEqual([
+			`${firstKey}:open`,
+			`${firstKey}:open`,
+		]);
+		expect(track.signalIssues.size).toBe(1);
+		const rows = await world.findingRows(connection.id);
+		const before = rows.find((row) => row.subject.endsWith(" in package-lock.json"));
+		const moved = rows.find((row) => row.subject.endsWith(" in bun.lock"));
+		expect(before?.resolved_at).not.toBeNull();
+		expect(moved?.resolved_at).toBeNull();
+		expect((await world.findingTrack(moved?.id ?? ""))?.track_issue_key).toBe("SRC-1");
+		const stored = await world.guard.db
+			.prepare("SELECT source_key FROM finding WHERE id = ?1")
+			.bind(moved?.id ?? "")
+			.first<{ source_key: string | null }>();
+		expect(stored?.source_key).toBe(firstKey);
+	});
+
 	it("restores open after Track applied a dismissal whose acknowledgement was lost", async () => {
 		await save();
 		const track = world.upstream.track;

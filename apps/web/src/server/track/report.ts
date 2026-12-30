@@ -19,10 +19,25 @@ const EVENTS_PER_RUN = 150;
 /** How long a connection waits after Track says it doesn't know the key. */
 const AFTER_UNKNOWN_KEY = 3_600_000;
 
+// A resolved finding whose key an unresolved one took over has no clear to send: the signal never
+// cleared in Track, it only moved to the replacement row. Without this the replacement would close
+// the signal's issue and open it again.
+const superseded = sql`(
+	${finding.resolvedAt} IS NULL OR NOT EXISTS (
+		SELECT 1 FROM finding AS replacement
+		WHERE replacement.connection_id = ${finding.connectionId}
+			AND replacement.id <> ${finding.id}
+			AND coalesce(replacement.source_key, replacement.fingerprint) =
+				coalesce(${finding.sourceKey}, ${finding.fingerprint})
+			AND replacement.resolved_at IS NULL
+	)
+)`;
+
 const pendingFinding = and(
 	// Credential impact reviews already belong to a canonical Track incident.
 	ne(finding.source, "credential-incident"),
 	isNull(finding.trackState),
+	superseded,
 	sql`(${finding.sourceUnconfirmed} = 1 OR (
 		(${finding.sourceState} IS NOT NULL OR ${state} = 'open')
 		AND (${finding.sourceState} IS NOT ${state} OR ${finding.sourceSeverity} IS NOT ${finding.severity})
@@ -112,7 +127,7 @@ export async function reportFindings(
 				(row.sourceAttemptAt ?? 0) + 1,
 			);
 			const body = eventBody(
-				row,
+				{ ...row, fingerprint: row.sourceKey ?? row.fingerprint },
 				current,
 				sentAt,
 				`${claim.guardOrigin}/${encodeURIComponent(target.slug)}/findings#finding-${row.id}`,

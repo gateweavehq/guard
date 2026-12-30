@@ -42,6 +42,8 @@ export function startFakeTrack() {
 	const events: { key: string; state: string; severity: string; sentAt: string; url: string }[] =
 		[];
 	const signals = new Map<string, string>();
+	/** The issue each signal key filed, as Track keeps one signal tied to one issue. */
+	const signalIssues = new Map<string, { key: string; url: string }>();
 	const behaviour = {
 		exchangeFault: "",
 		undoStatus: 200,
@@ -269,12 +271,18 @@ export function startFakeTrack() {
 			else if (sourceKeys.includes(key)) return new Response(null, { status: 404 });
 			signals.set(event.key, event.state);
 			if (behaviour.loseReply) return new Response(null, { status: 503 });
+			let issue = signalIssues.get(event.key);
+			if (!issue) {
+				issue = {
+					key: `SRC-${signalIssues.size + 1}`,
+					url: `${behaviour.issueOrigin}/team/issue/SRC-${signalIssues.size + 1}`,
+				};
+				signalIssues.set(event.key, issue);
+			}
 			return Response.json({
 				state: event.state,
 				filed: !behaviour.noIssue,
-				issue: behaviour.noIssue
-					? null
-					: { key: "SRC-1", url: `${behaviour.issueOrigin}/team/issue/SRC-1` },
+				issue: behaviour.noIssue ? null : issue,
 			});
 		}
 		if (url.pathname !== "/mcp" || request.method !== "POST") {
@@ -333,6 +341,7 @@ export function startFakeTrack() {
 		handler,
 		behaviour,
 		issues,
+		signalIssues,
 		calls,
 		requests,
 		/** A workspace of Track, and the agent key that works in it. */
@@ -350,6 +359,7 @@ export function startFakeTrack() {
 		/** Forgets the issues, the calls and the behaviour, and starts numbering issues again. */
 		reset() {
 			issues.length = 0;
+			signalIssues.clear();
 			calls.length = 0;
 			requests.length = 0;
 			counters.clear();

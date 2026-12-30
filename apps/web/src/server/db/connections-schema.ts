@@ -174,6 +174,11 @@ export const finding = sqliteTable(
 		sourceUnconfirmed: integer("source_unconfirmed").notNull().default(0),
 		sourceAttemptAt: integer("source_attempt_at"),
 		sourceChangedAt: integer("source_changed_at"),
+		/**
+		 * The key Track knows this signal by. It is the fingerprint except when a dependency moved
+		 * lockfiles: then the new finding keeps the old key, so Track keeps one signal and one issue.
+		 */
+		sourceKey: text("source_key"),
 		trackFiledAt: integer("track_filed_at", { mode: "timestamp_ms" }),
 		/** The member's user id. Not a foreign key, as `connection.added_by`. */
 		trackFiledBy: text("track_filed_by"),

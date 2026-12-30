@@ -229,6 +229,7 @@ interface Known {
 	fingerprint: string;
 	resolved_at: number | null;
 	raised_at: number;
+	last_seen_at: number;
 	subject: string;
 	source: PresentFinding["source"];
 	kind: string;
@@ -241,6 +242,7 @@ interface Known {
 	track_filed_at: number | null;
 	track_filed_by: string | null;
 	fix_requested_at: number | null;
+	source_key: string | null;
 }
 
 /**
@@ -458,7 +460,7 @@ async function apply(
 ): Promise<ScanResult> {
 	const { results: known } = await db.$client
 		.prepare(
-			"SELECT id, fingerprint, resolved_at, raised_at, subject, source, kind, dismissed_at, dismissed_by, dismiss_reason, track_state, track_issue_key, track_issue_url, track_filed_at, track_filed_by, fix_requested_at FROM finding WHERE connection_id = ?1 AND source <> 'credential-incident'",
+			"SELECT id, fingerprint, resolved_at, raised_at, last_seen_at, subject, source, kind, dismissed_at, dismissed_by, dismiss_reason, track_state, track_issue_key, track_issue_url, track_filed_at, track_filed_by, fix_requested_at, source_key FROM finding WHERE connection_id = ?1 AND source <> 'credential-incident'",
 		)
 		.bind(connection.id)
 		.all<Known>();
@@ -489,10 +491,18 @@ async function apply(
 		),
 		files,
 	);
+	// The signal in Track is the same problem however the lockfile is named. The row that is gone
+	// hands its key on, so a replacement does not clear one signal and open another.
+	const sourceKeys = movedFrom(
+		added,
+		known.map((row) => ({ ...row, at: row.last_seen_at })),
+		files,
+	);
 	/** What people did with the same problem in a lockfile that is gone. */
 	const carried = (fingerprint: string) => {
 		const from = dismissed.get(fingerprint);
 		const issue = filed.get(fingerprint);
+		const signal = sourceKeys.get(fingerprint);
 		return {
 			dismissedAt: from?.dismissed_at,
 			dismissedBy: from?.dismissed_by,
@@ -503,6 +513,7 @@ async function apply(
 			trackFiledAt: issue?.track_filed_at,
 			trackFiledBy: issue?.track_filed_by,
 			fixRequestedAt: issue?.fix_requested_at,
+			sourceKey: signal ? (signal.source_key ?? signal.fingerprint) : undefined,
 		};
 	};
 	// What this scan could not see is not gone: a lockfile it could not read, or part of a
@@ -526,14 +537,15 @@ async function apply(
 		`INSERT INTO finding (id, organization_id, connection_id, fingerprint, source, severity, kind,
 			subject, title, url, fixed_version, remediation, remediation_key, first_seen_at, last_seen_at, raised_at, notified_at,
 			dismissed_at, dismissed_by, dismiss_reason,
-			track_state, track_issue_key, track_issue_url, track_filed_at, track_filed_by, fix_requested_at)
+			track_state, track_issue_key, track_issue_url, track_filed_at, track_filed_by, fix_requested_at, source_key)
 		SELECT json_extract(value, '$.id'), ?1, ?2, json_extract(value, '$.fingerprint'),
 			json_extract(value, '$.source'), json_extract(value, '$.severity'), json_extract(value, '$.kind'),
 			json_extract(value, '$.subject'), json_extract(value, '$.title'), json_extract(value, '$.url'),
 			json_extract(value, '$.fixedVersion'), json_extract(value, '$.remediation'), json_extract(value, '$.remediationKey'), ?3, ?3, json_extract(value, '$.raisedAt'), ?5,
 			json_extract(value, '$.dismissedAt'), json_extract(value, '$.dismissedBy'), json_extract(value, '$.dismissReason'),
 			json_extract(value, '$.trackState'), json_extract(value, '$.trackIssueKey'), json_extract(value, '$.trackIssueUrl'),
-			json_extract(value, '$.trackFiledAt'), json_extract(value, '$.trackFiledBy'), json_extract(value, '$.fixRequestedAt')
+			json_extract(value, '$.trackFiledAt'), json_extract(value, '$.trackFiledBy'), json_extract(value, '$.fixRequestedAt'),
+			json_extract(value, '$.sourceKey')
 		FROM json_each(?4) WHERE true
 		ON CONFLICT (organization_id, fingerprint) DO UPDATE SET
 			severity = excluded.severity, kind = excluded.kind, subject = excluded.subject,
