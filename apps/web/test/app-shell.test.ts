@@ -58,6 +58,15 @@ describe("a workspace", () => {
 		const { html } = await page("/shell/findings", owner);
 		for (const place of ["Findings", "Connections", "Settings"]) expect(html).toContain(place);
 	});
+	it("announces the menu button's state and points it at the sidebar", async () => {
+		const { html } = await page("/shell/findings", owner);
+		const button = html.match(/<button[^>]*aria-label="Open menu"[^>]*>/)?.[0];
+		expect(button).toBeDefined();
+		expect(button).toContain('aria-expanded="false"');
+		const controls = button?.match(/aria-controls="([^"]+)"/)?.[1];
+		expect(controls).toBeDefined();
+		expect(html).toContain(`id="${controls}"`);
+	});
 
 	it("is not shown to someone who is not in it, in the words for a workspace that is not there", async () => {
 		const { html: theirs } = await page("/shell/findings", member);
