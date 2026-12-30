@@ -10,6 +10,31 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-30
+
+The Findings page shows more at once, and a problem keeps its one Track issue when a repository changes its package manager.
+
+### Added
+
+- **Findings says how many findings are in its groups, and when the last scan ran.** Each group names
+  three of its sites. Open it for every site with its dates and actions.
+  ([#180](https://github.com/gateweavehq/guard/pull/180))
+- **On a phone the filters fold behind one button,** with the number of active filters. Search stays in
+  view, and more findings fit on the screen. ([#180](https://github.com/gateweavehq/guard/pull/180))
+
+### Fixed
+
+- **Labels on Findings are easier to read** in the light and the dark theme.
+  ([#180](https://github.com/gateweavehq/guard/pull/180))
+- **Moving from one lockfile to another keeps one Track issue.** Guard could close the issue and open a
+  second one for the same problem. A problem fixed after the move is now reported as fixed once.
+  ([#176](https://github.com/gateweavehq/guard/pull/176), [#178](https://github.com/gateweavehq/guard/pull/178))
+
+### If you run your own
+
+- One database migration, `0020`, adds an empty column to `finding`. `bun run deploy` applies it. You
+  can go back to 0.15.1, which ignores the column.
+
 ## [0.15.1] - 2026-12-30
 
 ### Fixed
