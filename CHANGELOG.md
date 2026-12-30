@@ -10,10 +10,13 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
-## [0.15.1] - 2026-12-28
+## [0.15.1] - 2026-12-30
 
 ### Fixed
 
+- **The menu on a phone says whether it is open, and Escape closes it.** A screen reader heard the
+  same words before and after the button was pressed.
+  ([#173](https://github.com/gateweavehq/guard/pull/173))
 - **Clicks work while a page switches to your local time.** If the time on a page changed as it
   opened, Guard could redraw the page and miss your first click. This also affected the time a
   finding was first seen.
