@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatRelative, formatUtcDay } from "./dates";
 
-/** Loads the module as a German reader's browser would, where the default locale is German. */
+/** Use a German locale west of UTC so a missing time zone moves midnight to the previous day. */
 async function inAGermanBrowser() {
 	const RelativeTimeFormat = Intl.RelativeTimeFormat;
 	const DateTimeFormat = Intl.DateTimeFormat;
@@ -15,7 +15,10 @@ async function inAGermanBrowser() {
 		},
 		DateTimeFormat: class extends DateTimeFormat {
 			constructor(locales?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) {
-				super(locales ?? "de-DE", options);
+				super(locales ?? "de-DE", {
+					...options,
+					timeZone: options?.timeZone ?? "America/Los_Angeles",
+				});
 			}
 		},
 	});
@@ -37,7 +40,7 @@ describe("dates in a German browser", () => {
 		expect(formatRelative(now + 24 * 60 * 60 * 1000, now)).toBe("tomorrow");
 	});
 
-	it("names months in English", async () => {
+	it("names months in English and keeps the UTC day west of Greenwich", async () => {
 		const { formatUtcDay } = await inAGermanBrowser();
 		expect(formatUtcDay("2026-10-27")).toBe("Oct 27");
 	});
@@ -48,7 +51,7 @@ describe("formatRelative", () => {
 	const minute = 60 * 1000;
 	const hour = 60 * minute;
 	const day = 24 * hour;
-	const as = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+	const as = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
 	it("says just now below a minute, in either direction", () => {
 		expect(formatRelative(now - 59 * 1000, now)).toBe("just now");
@@ -80,12 +83,7 @@ describe("formatRelative", () => {
 
 describe("formatUtcDay", () => {
 	it("labels the day in UTC", () => {
-		const utc = new Intl.DateTimeFormat(undefined, {
-			month: "short",
-			day: "numeric",
-			timeZone: "UTC",
-		});
-		expect(formatUtcDay("2026-03-01")).toBe(utc.format(Date.UTC(2026, 2, 1)));
-		expect(formatUtcDay("2026-03-01")).not.toBe(formatUtcDay("2026-02-28"));
+		expect(formatUtcDay("2026-02-28")).toBe("Feb 28");
+		expect(formatUtcDay("2026-03-01")).toBe("Mar 1");
 	});
 });
