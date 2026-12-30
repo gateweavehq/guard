@@ -4,12 +4,21 @@ import { fileURLToPath } from "node:url";
 
 const CI_CONTROLS = new Set([".github/workflows/ci.yml", "scripts/ci-paths.mjs"]);
 
+/**
+ * Folders whose files unit tests compare with the code: the tools table in docs/mcp.md, the reset
+ * steps in docs/self-hosting.md and the policy in .github/dependabot.yml. Whole folders, so a test
+ * that starts to read another of their files is covered too.
+ */
+function testsRead(name) {
+	return /(^|\/)docs?\//.test(name) || name.startsWith(".github/");
+}
+
 /** Files neither the check nor the browser job reads. */
 function affectsNeitherJob(path) {
 	const name = path.toLowerCase();
 	if (CI_CONTROLS.has(name)) return false;
-	if (/\.(md|mdx)$/.test(name) || /(^|\/)docs?\//.test(name)) return true;
-	if (name.startsWith(".github/") && name !== ".github/workflows/ci.yml") return true;
+	if (testsRead(name)) return false;
+	if (/\.(md|mdx)$/.test(name)) return true;
 	if (name.startsWith(".vscode/") || name.startsWith(".githooks/")) return true;
 	return [
 		".dev.vars.example",
@@ -26,6 +35,7 @@ function affectsCheckOnly(path) {
 	const name = path.toLowerCase();
 	if (CI_CONTROLS.has(name)) return false;
 	return (
+		testsRead(name) ||
 		name.startsWith("scripts/") ||
 		name.startsWith("apps/web/test/") ||
 		/^packages\/[^/]+\/test\//.test(name) ||

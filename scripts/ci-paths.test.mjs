@@ -2,21 +2,26 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { jobsFor } from "./ci-paths.mjs";
 
-test("documentation and repository metadata run neither job", () => {
-	assert.deepEqual(jobsFor(["docs/self-hosting.md"]), { code: false, e2e: false, complete: true });
-	assert.deepEqual(jobsFor(["README.md", ".github/CODEOWNERS", ".vscode/settings.json"]), {
+test("notes and editor settings run neither job", () => {
+	assert.deepEqual(jobsFor(["README.md", "CHANGELOG.md", ".vscode/settings.json"]), {
 		code: false,
 		e2e: false,
 		complete: true,
 	});
 });
 
-test("other workflow files run neither job, but the CI workflow and selector run both", () => {
-	assert.deepEqual(jobsFor([".github/workflows/deploy.yml", ".gitleaks.toml"]), {
-		code: false,
-		e2e: false,
-		complete: true,
-	});
+test("documents and repository settings that unit tests read run the check, not the browser", () => {
+	for (const path of [
+		"docs/mcp.md",
+		"docs/self-hosting.md",
+		".github/dependabot.yml",
+		".github/workflows/deploy.yml",
+	]) {
+		assert.deepEqual(jobsFor([path]), { code: true, e2e: false, complete: true }, path);
+	}
+});
+
+test("the CI workflow and the selector run both jobs", () => {
 	assert.deepEqual(jobsFor([".github/workflows/ci.yml"]), {
 		code: true,
 		e2e: true,
