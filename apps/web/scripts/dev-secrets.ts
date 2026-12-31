@@ -22,6 +22,7 @@ export const OPTIONAL_SECRETS = [
 	"CLOUDFLARE_API_URL",
 	"GITHUB_API_URL",
 	"OSV_API_URL",
+	"DNS_QUERY_URL",
 ] as const;
 
 /** What local dev loads from .dev.vars: the required secrets, and the optional ones it sets. */
