@@ -10,6 +10,34 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-31
+
+Guard can call an address of yours when a scan finds something serious, and it asks your site before it
+says that HTTPS is off.
+
+### Added
+
+- **A webhook for new findings.** An owner or admin can give the workspace one https address, on the
+  Notifications page. After the hourly run, Guard sends it the new critical and high findings in one signed
+  call, so that a script or an agent can start on them. It is off until you add an address. The page can send
+  a test, make a new secret and remove the address. The signature is the one Gateweave Track uses, so one
+  receiver serves both; [the guide](https://github.com/gateweavehq/guard/blob/main/docs/webhooks.md) shows how
+  to check it. ([#193](https://github.com/gateweavehq/guard/pull/193))
+
+### Fixed
+
+- **Fewer false reports about HTTPS and HSTS.** Guard repeated the zone's setting, so a site that redirects to
+  https or sends HSTS by itself was listed as unsafe. A scan now asks the site first and closes the finding
+  with a note when the site does it. A site that does not answer stays listed, at low severity.
+  ([#192](https://github.com/gateweavehq/guard/pull/192))
+
+### Upgrade
+
+- Migrations 0021 and 0022 only add columns and tables. There is no new variable, secret or binding.
+- A scan now sends at most one plain and one secure request to each name with such a finding, and never
+  follows a redirect.
+- You can go back to 0.17.0. The webhook then stops, and the findings it closed come back with the next scan.
+
 ## [0.17.0] - 2026-12-31
 
 An assistant can ask how each of your sites is protected, and a daily scan keeps its hour.
