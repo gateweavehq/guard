@@ -1,3 +1,4 @@
+import { notChecked, type ScanState } from "../../lib/not-checked";
 import type { CredentialImpactBinding } from "../connections/credential-impact-settings";
 import type { Database } from "../db";
 import type { Mailer } from "../email/mailer";
@@ -12,7 +13,7 @@ import {
 	sendableImpactNotices,
 	settleImpactDelivery,
 } from "./credential-impact";
-import { alertEmail, digestEmail, type Told, type ToldChange } from "./emails";
+import { alertEmail, digestEmail, type Told, type ToldChange, type Unchecked } from "./emails";
 import {
 	ALERT_CHANGES,
 	ALERT_EVERY_MS,
@@ -320,11 +321,11 @@ export async function digestNumbers(
 	db: Database,
 	workspaceId: string,
 	time: number,
-): Promise<{ numbers: DigestNumbers; newest: Told[] }> {
+): Promise<{ numbers: DigestNumbers; newest: Told[]; unchecked: Unchecked[] }> {
 	const since = digestSince(time);
 	const { first, last } = digestDays(time);
 	const open = "organization_id = ?1 AND resolved_at IS NULL AND dismissed_at IS NULL";
-	const [bySeverity, raised, resolved, actions, zones, newest] = await Promise.all([
+	const [bySeverity, raised, resolved, actions, zones, newest, connections] = await Promise.all([
 		db.$client
 			.prepare(`SELECT severity, COUNT(*) AS n FROM finding WHERE ${open} GROUP BY severity`)
 			.bind(workspaceId)
@@ -336,7 +337,8 @@ export async function digestNumbers(
 		db.$client
 			.prepare(
 				`SELECT COUNT(*) AS n FROM finding
-				WHERE organization_id = ?1 AND dismissed_at IS NULL AND resolved_at > ?2`,
+				WHERE organization_id = ?1 AND dismissed_at IS NULL AND resolved_at > ?2
+					AND resolved_at > first_seen_at`,
 			)
 			.bind(workspaceId, since)
 			.first<{ n: number }>(),
@@ -365,6 +367,15 @@ export async function digestNumbers(
 			)
 			.bind(workspaceId, since)
 			.all<Told>(),
+		db.$client
+			.prepare(
+				`SELECT name, last_scan_outcome AS lastScanOutcome, traffic_outcome AS trafficOutcome,
+					tokens_outcome AS tokensOutcome, dnssec_outcome AS dnssecOutcome,
+					lockfiles_outcome AS lockfilesOutcome
+				FROM connection WHERE organization_id = ?1 ORDER BY name, id`,
+			)
+			.bind(workspaceId)
+			.all<ScanState & { name: string }>(),
 	]);
 	return {
 		numbers: {
@@ -374,6 +385,9 @@ export async function digestNumbers(
 			traffic: trafficTotals(actions.results, zones?.n ?? 0),
 		},
 		newest: newest.results,
+		unchecked: connections.results
+			.map((row) => ({ connection: row.name, parts: notChecked(row) }))
+			.filter((one) => one.parts.length > 0),
 	};
 }
 
@@ -408,10 +422,10 @@ export async function sendDigests(
 		if (!workspace) continue;
 		const recipients = await recipientsOf(db, id, "digest");
 		if (recipients.length === 0) continue;
-		const { numbers, newest } = await digestNumbers(db, id, time);
+		const { numbers, newest, unchecked } = await digestNumbers(db, id, time);
 		workspaces++;
 		sent += await sendTo(deps, "digest", workspace, recipients, (links) =>
-			digestEmail({ workspace: workspace.name, numbers, newest, links }),
+			digestEmail({ workspace: workspace.name, numbers, newest, unchecked, links }),
 		);
 	}
 	return { workspaces, sent };

@@ -303,3 +303,18 @@ describe("the webhook's secret after SECRETS_KEY changed", () => {
 		}
 	});
 });
+
+describe("an account connected after the address was added", () => {
+	it("sends nothing of what its first scan found", async () => {
+		const t = await setUp();
+		expect((await t.change({ action: "add", url: HOOK })).status).toBe(200);
+		const second = "b".repeat(32);
+		t.world.upstream.addAccount(second, cloudflareToken(2), [
+			insight("x", "exposed_rdp_server", "x.example.com", "critical"),
+		]);
+		await t.world.connectCloudflare(second, cloudflareToken(2), "Second");
+		await t.run();
+		expect(t.calls).toHaveLength(0);
+		await t.world.guard.dispose();
+	});
+});
