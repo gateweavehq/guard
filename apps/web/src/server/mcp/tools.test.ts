@@ -1,7 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { FindingView, TrafficPage } from "../../lib/connection-schemas";
+import type { FindingView, ProtectionPage, TrafficPage } from "../../lib/connection-schemas";
 import type { MemberRole } from "../../lib/roles";
 import type { FindingDetail, FindingsWindow } from "../connections/findings-gateway";
 import {
@@ -115,6 +115,61 @@ const trafficPage: TrafficPage = {
 	],
 };
 
+const protectionPage: ProtectionPage = {
+	hasConnections: true,
+	zones: [
+		{
+			connectionId: connection.id,
+			connectionName: connection.name,
+			accountId: connection.target,
+			zoneId: "zone-0",
+			name: "example.com",
+			plan: "Pro Website",
+			readAt: Date.UTC(2026, 10, 13, 7),
+			custom: { state: "ok", value: { total: 3, enabled: 1 } },
+			managed: { state: "none" },
+			rateLimit: { state: "none" },
+			bot: { state: "ok", value: { fightMode: false } },
+			securityLevel: { state: "ok", value: { level: "medium" } },
+			rules: [],
+			ruleDays: 0,
+		},
+		{
+			connectionId: connection.id,
+			connectionName: connection.name,
+			accountId: connection.target,
+			zoneId: "zone-1",
+			name: "example.org",
+			plan: null,
+			readAt: Date.UTC(2026, 10, 13, 7),
+			custom: { state: "failed", failure: "forbidden" },
+			managed: { state: "unread" },
+			rateLimit: { state: "failed", failure: "unavailable" },
+			bot: { state: "ok", value: { fightMode: null } },
+			// Cloudflare answered without a level: not the same as the mode being off.
+			securityLevel: { state: "none" },
+			rules: [],
+			ruleDays: 0,
+		},
+		{
+			connectionId: connection.id,
+			connectionName: connection.name,
+			accountId: connection.target,
+			zoneId: "zone-2",
+			name: "example.net",
+			plan: "Free",
+			readAt: null,
+			custom: { state: "unread" },
+			managed: { state: "unread" },
+			rateLimit: { state: "unread" },
+			bot: { state: "unread" },
+			securityLevel: { state: "unread" },
+			rules: [],
+			ruleDays: 0,
+		},
+	],
+};
+
 class FakeWorkspace implements WorkspaceAccess {
 	readonly slug = "acme";
 	askedFor: { filters: unknown; window: FindingsWindow } | undefined;
@@ -175,6 +230,9 @@ class FakeWorkspace implements WorkspaceAccess {
 			ok: true as const,
 			scan: { ...scan, cloudflareScan: { state: "quota_spent" as const, quota } },
 		};
+	}
+	async protection() {
+		return protectionPage;
 	}
 	async traffic() {
 		return {
@@ -286,7 +344,7 @@ describe("Guard MCP tools", () => {
 		expect(text).toContain("never suggest");
 	});
 
-	it("lists the seven tools, none of which can change a connection", async () => {
+	it("lists the eight tools, none of which can change a connection", async () => {
 		const { tools } = await client.listTools();
 		expect(tools.map((tool) => tool.name).sort()).toEqual([
 			"dismiss_finding",
@@ -294,6 +352,7 @@ describe("Guard MCP tools", () => {
 			"list_connections",
 			"list_findings",
 			"list_workspaces",
+			"protection_summary",
 			"start_scan",
 			"traffic_summary",
 		]);
@@ -624,5 +683,62 @@ describe("offsetOf", () => {
 		for (const bad of ["", "150", "o", "o-1", "o1.5", "o12345678", "x1"]) {
 			expect(() => offsetOf(bad), bad).toThrow();
 		}
+	});
+});
+
+describe("protection_summary", () => {
+	type Setting = { setting: string; state: string; differsFromAdvice: boolean; why?: string };
+	type Zone = { name: string; readAt: string | null; settings: Setting[] };
+	const zones = async (args: Record<string, unknown> = {}) => {
+		const result = await call("protection_summary", { workspace: "acme", ...args });
+		return (result.structuredContent as { zones: Zone[] }).zones;
+	};
+	const states = (zone: Zone | undefined) =>
+		Object.fromEntries(zone?.settings.map((one) => [one.setting, one.state]) ?? []);
+
+	it("tells each zone's settings, when they were read and what differs from the advice", async () => {
+		await connect("member");
+		const [zone] = await zones();
+		expect(zone).toMatchObject({
+			name: "example.com",
+			readAt: "2026-11-13T07:00:00.000Z",
+			differsFromAdvice: ["managed_rules", "bot_fight_mode"],
+		});
+		expect(states(zone)).toEqual({
+			managed_rules: "off",
+			custom_rules: "on",
+			rate_limiting_rules: "none",
+			bot_fight_mode: "off",
+			under_attack_mode: "off",
+		});
+	});
+
+	it("says unknown for what Guard does not know, never off", async () => {
+		const [, partly, unread] = await zones();
+		const unknown = {
+			managed_rules: "unknown",
+			custom_rules: "unknown",
+			rate_limiting_rules: "unknown",
+			bot_fight_mode: "unknown",
+			under_attack_mode: "unknown",
+		};
+		expect(states(partly)).toEqual(unknown);
+		expect(partly).toMatchObject({ differsFromAdvice: [] });
+		expect(partly?.settings.every((one) => one.why)).toBe(true);
+		expect(states(unread)).toEqual(unknown);
+		expect(unread).toMatchObject({ readAt: null, differsFromAdvice: [] });
+	});
+
+	it("narrows to one zone", async () => {
+		expect((await zones({ zone: "EXAMPLE.org" })).map((zone) => zone.name)).toEqual([
+			"example.org",
+		]);
+		const missing = await call("protection_summary", { workspace: "acme", zone: "nope.example" });
+		expect(missing.structuredContent).toMatchObject({ error: { code: "not_found" } });
+	});
+
+	it("answers not found for a workspace that is not the person's", async () => {
+		const result = await call("protection_summary", { workspace: "other" });
+		expect(result.structuredContent).toMatchObject({ error: { code: "not_found" } });
 	});
 });

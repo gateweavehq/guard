@@ -4,7 +4,7 @@ import type {
 	ProtectionRuleView,
 	ProtectionZoneView,
 } from "../../lib/connection-schemas";
-import { currentMember } from "../access";
+import { type Acting, currentMember } from "../access";
 import { db } from "../auth";
 
 /** The same whether the workspace does not exist or the caller is not in it. */
@@ -103,7 +103,11 @@ function rulesetsOf(text: string | null): StoredRuleset[] {
  */
 export async function listProtection(slug: string): Promise<ProtectionPage | null> {
 	const member = await currentMember(slug);
-	if (!member) return null;
+	return member ? protectionOf(member) : null;
+}
+
+/** The same for someone already known to belong, which is where an assistant's access begins. */
+export async function protectionOf(member: Acting): Promise<ProtectionPage> {
 	const org = member.membership.workspaceId;
 
 	const [connections, zones, rules, acted, days] = await Promise.all([

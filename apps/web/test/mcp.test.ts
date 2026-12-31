@@ -51,7 +51,7 @@ const day = (back: number) => utcDay(Date.now() - back * DAY_MS);
 beforeAll(async () => {
 	world = await startWorld();
 	admin = await world.addMember("ada", "admin");
-	member = await world.addMember("mia");
+	member = await world.addMember("morgan");
 	stranger = await world.stranger("sam");
 
 	const insights = [
@@ -392,7 +392,7 @@ describe("an assistant of an owner", () => {
 		await owner?.client.close();
 	});
 
-	it("lists the seven tools", async () => {
+	it("lists the eight tools", async () => {
 		const { tools } = await owner.client.listTools();
 		expect(tools.map((tool) => tool.name).sort()).toEqual([
 			"dismiss_finding",
@@ -400,6 +400,7 @@ describe("an assistant of an owner", () => {
 			"list_connections",
 			"list_findings",
 			"list_workspaces",
+			"protection_summary",
 			"start_scan",
 			"traffic_summary",
 		]);
@@ -568,6 +569,44 @@ describe("an assistant of an owner", () => {
 				dismissal: null,
 			},
 		});
+	});
+
+	it("tells a member each zone's protection, and others only that there is no such workspace", async () => {
+		const read = async (client: Client, workspace: string) =>
+			callAs(client, "protection_summary", { workspace });
+		expect((await read(owner.client, world.slug)).structuredContent).toMatchObject({
+			zones: [
+				{
+					name: "example.com",
+					readAt: expect.any(String),
+					connection: { id: cloudflareConnection, name: "Main account" },
+					settings: expect.arrayContaining([
+						expect.objectContaining({ setting: "bot_fight_mode", state: "on" }),
+					]),
+				},
+			],
+		});
+		const theirs = await assistantFor(member);
+		try {
+			expect((await read(theirs.client, world.slug)).structuredContent).toMatchObject({
+				zones: [{ name: "example.com" }],
+			});
+		} finally {
+			await theirs.client.close();
+		}
+		const other = await assistantFor(stranger);
+		try {
+			const refused = await read(other.client, world.slug);
+			expect(refused.structuredContent).toMatchObject({ error: { code: "not_found" } });
+			expect(textOf(refused)).toBe(
+				textOf(await read(other.client, "no-such-workspace")).replaceAll(
+					"no-such-workspace",
+					world.slug,
+				),
+			);
+		} finally {
+			await other.client.close();
+		}
 	});
 
 	it("gives a finding the same answer for a missing id as for another workspace's", async () => {
