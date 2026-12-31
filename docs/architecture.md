@@ -924,7 +924,8 @@ Agents and Mail have the same code, and the same reasons.
   upgrade that moves it fails the tests rather than the deployment.
 - **Linking is never assumed.** The provider is not in `trustedProviders`, so an existing account
   links only when the provider says the address is verified and Guard's account has verified it
-  too. Anything but a JSON `true` in `email_verified` counts as unverified.
+  too. Anything but a JSON `true` in `email_verified` counts as unverified. A user who already has
+  an account at the provider is given no second one, whatever the address says.
 - **Guard keeps no tokens of the sign-in.** It signs people in and never acts for them at the
   provider, so the account hook clears them all, and the ID token too, as soon as it has served its
   purpose. The same goes for signing in with GitHub. (Tokens for the accounts and repositories
