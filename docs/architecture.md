@@ -270,6 +270,23 @@ Cloudflare), `apps/web/src/server/connections/traffic.ts` (what a scan reads, ju
   top countries and hosts of the last seven days, and this week against last week. A zone with nothing
   stored says why: not scanned yet, no permission, or nothing acted on.
 
+### Asking the site
+
+For `always_https_not_enabled`, `tls_not_enabled` and `hsts_not_enabled`, Cloudflare speaks of the
+zone's setting, and a site whose own code or host does the job would look unsafe. So a scan asks the
+site itself (`connections/settings-check.ts`): a public DNS lookup, then at most one `HEAD` over
+http and one over https, following no redirect, with no cookie and a five second timeout. Only host
+names inside an active zone of the account are asked, five at a time and at most 100 a scan, those
+asked longest ago first. A scan of 100 names with an address makes 300 requests (100 lookups and
+200 to the sites), 400 where they have only IPv6.
+
+- **The site does it** (a redirect to https on the same name; a valid certificate; a `max-age`
+  above zero): the finding is resolved, not dismissed, with a note, and opens again when a later
+  check sees otherwise. After that it takes two checks in a row to close it, so a site that comes
+  and goes does not open and close its issue in Track on every scan.
+- **The name does not answer** (no address, or no connection on either): open at low severity.
+- **A timeout, a server error or a refusal** changes nothing. An uncertain check closes nothing.
+
 ### The account's API tokens
 
 Two findings Security Insights does not make (checked against the class list Guard knows,

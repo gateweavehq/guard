@@ -24,6 +24,16 @@ import {
 	type PresentFinding,
 } from "./findings";
 import { type ProtectionRead, readConnectionProtection, unstoredProtection } from "./protection";
+import {
+	afterCheck,
+	askSites,
+	CHECKED_KINDS,
+	type HostQuestion,
+	hostInZones,
+	isChecked,
+	MAX_CHECKED_HOSTS,
+	type SiteState,
+} from "./settings-check";
 import { tokenPlace } from "./tokens";
 import { readConnectionTraffic, type TrafficRead, unstored } from "./traffic";
 
@@ -317,7 +327,12 @@ async function scanConnection(
 					CLOUDFLARE_SCAN_WAIT,
 				);
 			}
-			seen = await read(deps, connection, token, now);
+			seen = await withSiteCheck(
+				db,
+				connection,
+				await read(deps, connection, token, now),
+				fetchOptions(deps.settings),
+			);
 		}
 	} catch (error) {
 		failure = outcomeOf(error);
@@ -461,6 +476,77 @@ async function withProtection(db: Database, seen: Seen): Promise<Seen> {
 	return { ...seen, protection };
 }
 
+/**
+ * Asks the sites named by the insights Guard can check itself, and says what each such finding
+ * becomes. A name outside the account's zones is never asked, nor one whose finding is dismissed,
+ * and a finding that was not asked about keeps what the last check made of it.
+ */
+async function withSiteCheck(
+	db: Database,
+	connection: Claimed,
+	seen: Seen,
+	options: FetchOptions,
+): Promise<Seen> {
+	if (!seen.findings.some((found) => isChecked(found.kind))) return seen;
+	const { results } = await db.$client
+		.prepare(
+			`SELECT fingerprint, severity, resolved_at, dismissed_at, site_state, site_note, site_checked_at
+			FROM finding WHERE connection_id = ?1 AND kind IN (SELECT value FROM json_each(?2))`,
+		)
+		.bind(connection.id, JSON.stringify(CHECKED_KINDS))
+		.all<{
+			fingerprint: string;
+			severity: PresentFinding["severity"];
+			resolved_at: number | null;
+			dismissed_at: number | null;
+			site_state: SiteState;
+			site_note: string | null;
+			site_checked_at: number | null;
+		}>();
+	const known = new Map(results.map((row) => [row.fingerprint, row]));
+	const zones = seen.traffic?.zones?.filter((zone) => zone.status === "active") ?? [];
+	const hosts = new Map<string, HostQuestion & { checkedAt: number }>();
+	const hostOf = (found: PresentFinding) => found.subject.toLowerCase().replace(/\.$/, "");
+	for (const found of seen.findings) {
+		const row = known.get(found.fingerprint);
+		if (!isChecked(found.kind) || (row && row.dismissed_at !== null)) continue;
+		const host = hostOf(found);
+		const zone = hostInZones(host, zones);
+		if (!zone) continue;
+		const asked = hosts.get(host);
+		const checkedAt = row?.site_checked_at ?? 0;
+		hosts.set(host, {
+			host,
+			zone,
+			kinds: [...(asked?.kinds ?? []), found.kind],
+			checkedAt: Math.min(asked?.checkedAt ?? checkedAt, checkedAt),
+		});
+	}
+	const questions = [...hosts.values()]
+		.sort((a, b) => a.checkedAt - b.checkedAt || (a.host < b.host ? -1 : 1))
+		.slice(0, MAX_CHECKED_HOSTS);
+	const answers = await askSites(questions, options);
+	const now = Date.now();
+	const findings = seen.findings.map((found) => {
+		if (!isChecked(found.kind)) return found;
+		const row = known.get(found.fingerprint);
+		const site = afterCheck(
+			row && {
+				severity: row.severity,
+				resolvedAt: row.resolved_at,
+				siteState: row.site_state,
+				siteNote: row.site_note,
+				siteCheckedAt: row.site_checked_at,
+			},
+			found.severity,
+			row && row.dismissed_at !== null ? undefined : answers.get(hostOf(found))?.get(found.kind),
+			now,
+		);
+		return { ...found, severity: site.severity, site };
+	});
+	return { ...seen, findings };
+}
+
 async function apply(
 	db: Database,
 	connection: Claimed,
@@ -536,35 +622,44 @@ async function apply(
 	);
 
 	const finished = Date.now();
+	// The insight is still there, but the site does the job itself: resolved, not found.
+	const closed = (found: PresentFinding) => (found.site?.resolvedAt ?? null) !== null;
+	const closedNow = seen.findings.filter(
+		(found) => closed(found) && knownBy.get(found.fingerprint)?.resolved_at === null,
+	);
 	const result: ScanResult = {
 		outcome: "ok",
-		found: seen.findings.length,
-		added: added.length,
-		resolved: gone.length,
+		found: seen.findings.filter((found) => !closed(found)).length,
+		added: added.filter((found) => !closed(found)).length,
+		resolved: gone.length + closedNow.length,
 	};
 	const upsert = db.$client.prepare(
 		`INSERT INTO finding (id, organization_id, connection_id, fingerprint, source, severity, kind,
 			subject, title, url, fixed_version, remediation, remediation_key, first_seen_at, last_seen_at, raised_at, notified_at,
 			dismissed_at, dismissed_by, dismiss_reason,
-			track_state, track_issue_key, track_issue_url, track_filed_at, track_filed_by, fix_requested_at, source_key)
+			track_state, track_issue_key, track_issue_url, track_filed_at, track_filed_by, fix_requested_at, source_key,
+			resolved_at, site_state, site_note, site_checked_at)
 		SELECT json_extract(value, '$.id'), ?1, ?2, json_extract(value, '$.fingerprint'),
 			json_extract(value, '$.source'), json_extract(value, '$.severity'), json_extract(value, '$.kind'),
 			json_extract(value, '$.subject'), json_extract(value, '$.title'), json_extract(value, '$.url'),
-			json_extract(value, '$.fixedVersion'), json_extract(value, '$.remediation'), json_extract(value, '$.remediationKey'), ?3, ?3, json_extract(value, '$.raisedAt'), ?5,
+			json_extract(value, '$.fixedVersion'), json_extract(value, '$.remediation'), json_extract(value, '$.remediationKey'), ?3, ?3, json_extract(value, '$.raisedAt'), coalesce(json_extract(value, '$.notifiedAt'), ?5),
 			json_extract(value, '$.dismissedAt'), json_extract(value, '$.dismissedBy'), json_extract(value, '$.dismissReason'),
 			json_extract(value, '$.trackState'), json_extract(value, '$.trackIssueKey'), json_extract(value, '$.trackIssueUrl'),
 			json_extract(value, '$.trackFiledAt'), json_extract(value, '$.trackFiledBy'), json_extract(value, '$.fixRequestedAt'),
-			json_extract(value, '$.sourceKey')
+			json_extract(value, '$.sourceKey'), json_extract(value, '$.resolvedAt'),
+			json_extract(value, '$.siteState'), json_extract(value, '$.siteNote'), json_extract(value, '$.siteCheckedAt')
 		FROM json_each(?4) WHERE true
 		ON CONFLICT (organization_id, fingerprint) DO UPDATE SET
 			severity = excluded.severity, kind = excluded.kind, subject = excluded.subject,
 			title = excluded.title, url = excluded.url, fixed_version = excluded.fixed_version,
 			remediation = excluded.remediation, remediation_key = excluded.remediation_key,
-			last_seen_at = excluded.last_seen_at, raised_at = excluded.raised_at, resolved_at = NULL
+			last_seen_at = excluded.last_seen_at, raised_at = excluded.raised_at, resolved_at = excluded.resolved_at,
+			site_state = excluded.site_state, site_note = excluded.site_note,
+			site_checked_at = excluded.site_checked_at
 		WHERE finding.connection_id = excluded.connection_id`,
 	);
 	const resolve = db.$client.prepare(
-		`UPDATE finding SET resolved_at = ?1
+		`UPDATE finding SET resolved_at = ?1, site_note = NULL
 		WHERE connection_id = ?2 AND resolved_at IS NULL AND id IN (SELECT value FROM json_each(?3))`,
 	);
 	await db.$client.batch([
@@ -576,14 +671,21 @@ async function apply(
 				JSON.stringify(
 					chunk.map((found) => {
 						const row = knownBy.get(found.fingerprint);
+						const { site, ...finding } = found;
 						return {
 							id: crypto.randomUUID(),
-							...found,
+							...finding,
+							...site,
 							...carried(found.fingerprint),
-							raisedAt: raisedAtFor(
-								row && { raisedAt: row.raised_at, resolvedAt: row.resolved_at },
-								finished,
-							),
+							// What the site closed is no news: it is not raised, and nobody is told of it.
+							...(closed(found) && { notifiedAt: finished }),
+							raisedAt:
+								row && closed(found)
+									? row.raised_at
+									: raisedAtFor(
+											row && { raisedAt: row.raised_at, resolvedAt: row.resolved_at },
+											finished,
+										),
 						};
 					}),
 				),

@@ -9,6 +9,7 @@ import {
 	type Severity,
 } from "@gateweave/guard-scan";
 import { parseDependencySubject } from "../../lib/dependency-subject";
+import type { SiteRecord } from "./settings-check";
 import { insightTitle } from "./titles";
 
 /** A problem a scan saw, before it is matched with what Guard already knows. */
@@ -25,6 +26,8 @@ export interface PresentFinding {
 	remediation: string | null;
 	/** The translation key Cloudflare sent instead of remediation prose, when it did. */
 	remediationKey: string | null;
+	/** Set for the kinds Guard asks the site about (`settings-check.ts`). */
+	site?: SiteRecord;
 }
 
 const MAX_TITLE = 300;

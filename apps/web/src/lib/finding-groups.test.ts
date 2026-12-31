@@ -15,6 +15,7 @@ function finding(fields: Partial<FindingView>): FindingView {
 		remediation: null,
 		remediationSource: null,
 		remediationKey: null,
+		siteNote: null,
 		firstSeenAt: 1,
 		lastSeenAt: 1,
 		raisedAt: 1,

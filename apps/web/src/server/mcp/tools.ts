@@ -150,6 +150,10 @@ const findingSummary = z.looseObject({
 		.string()
 		.nullable()
 		.describe("The dashboard translation key Cloudflare sent instead of prose, when it did."),
+	siteNote: z
+		.string()
+		.nullable()
+		.describe("What Guard saw when it asked the site itself, for HTTPS, TLS and HSTS findings."),
 	track: trackLink.nullable().describe("The Track issue it was filed as, if it was."),
 });
 
@@ -172,6 +176,7 @@ function summaryOf(found: FindingView): z.infer<typeof findingSummary> {
 		remediation: found.remediation,
 		remediationSource: found.remediationSource,
 		remediationKey: found.remediationKey,
+		siteNote: found.siteNote,
 		track: found.track && {
 			state: found.track.state,
 			key: found.track.key,

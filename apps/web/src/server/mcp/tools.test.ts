@@ -46,6 +46,7 @@ function finding(n: number, patch: Partial<FindingDetail> = {}): FindingDetail {
 		remediation: null,
 		remediationSource: null,
 		remediationKey: null,
+		siteNote: null,
 		firstSeenAt: Date.UTC(2026, 10, 1),
 		lastSeenAt: Date.UTC(2026, 10, 13),
 		raisedAt: Date.UTC(2026, 10, 1),
@@ -523,6 +524,7 @@ describe("Guard MCP tools", () => {
 				remediation: "Cloudflare did not send written guidance for this finding.",
 				remediationSource: "guard",
 				remediationKey: "security_center.checks.access_policies.resolution_button",
+				siteNote: null,
 			});
 			const result = await call("get_finding", { workspace: "acme", id: "finding-1" });
 			expect(result.structuredContent).toMatchObject({
@@ -530,6 +532,7 @@ describe("Guard MCP tools", () => {
 					remediation: "Cloudflare did not send written guidance for this finding.",
 					remediationSource: "guard",
 					remediationKey: "security_center.checks.access_policies.resolution_button",
+					siteNote: null,
 				},
 			});
 		});
