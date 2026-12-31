@@ -207,7 +207,7 @@ export async function changesOf(
 	const [connections, rows, counts] = await db.$client.batch([
 		db.$client
 			.prepare(
-				`SELECT id, target, changes_outcome, changes_behind FROM connection
+				`SELECT id, target, changes_outcome, changes_behind, changes_alert_after FROM connection
 				WHERE organization_id = ?1 AND kind = 'cloudflare'`,
 			)
 			.bind(workspaceId),
@@ -251,12 +251,18 @@ export async function changesOf(
 				target: string;
 				changes_outcome: string | null;
 				changes_behind: number;
+				changes_alert_after: number | null;
 			}[]
 		).map((connection) => [
 			connection.id,
 			{
 				outcome: connection.changes_outcome,
 				behind: connection.changes_behind === 1,
+				// The first read is when alerting began, and it went `FIRST_READ_MS` back from there.
+				readFrom:
+					connection.changes_alert_after === null
+						? null
+						: Math.max(oldest, connection.changes_alert_after - FIRST_READ_MS),
 				logUrl: `https://dash.cloudflare.com/${connection.target}/audit-log`,
 				changes: listed
 					.filter((row) => row.connection_id === connection.id)

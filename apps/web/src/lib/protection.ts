@@ -239,6 +239,13 @@ export function issuesOf(zone: ProtectionZoneView): IssueId[] {
 	return issues;
 }
 
+/** Whether no check of any zone is worth a look or could not be read. */
+export function allFine(zones: readonly ProtectionZoneView[]): boolean {
+	return zones.every((zone) =>
+		checksOf(zone).every((one) => one.status !== "look" && one.status !== "unreadable"),
+	);
+}
+
 export interface OverviewLine {
 	id: IssueId;
 	/** "Bot Fight Mode off on 21 of 30 zones". */

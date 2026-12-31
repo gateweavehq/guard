@@ -9,7 +9,7 @@ import {
 import type { CloudflareScanView } from "../../lib/connection-schemas";
 import type { Database } from "../db";
 import { KEPT_SCANS, type TrackState } from "../db/connections-schema";
-import { raisedAtFor } from "../notifications/rules";
+import { FLAP_QUIET_MS, raisedAtFor } from "../notifications/rules";
 import { isSealer, sealerFor } from "../secrets";
 import type { SecretsKeySettings } from "../secrets-key";
 import { reportAfterChange } from "../track/report";
@@ -407,8 +407,13 @@ const insertScan = (db: Database, connectionId: string, startedAt: number, resul
 		),
 	db.$client
 		.prepare(
+			// The newest good scan stays however many failed since: without it the next good one
+			// would pass for the first, and what it finds as already told.
 			`DELETE FROM scan WHERE connection_id = ?1 AND id NOT IN (
 				SELECT id FROM scan WHERE connection_id = ?1 ORDER BY started_at DESC, id DESC LIMIT ?2
+			) AND id IS NOT (
+				SELECT id FROM scan WHERE connection_id = ?1 AND outcome = 'ok'
+				ORDER BY started_at DESC, id DESC LIMIT 1
 			)`,
 		)
 		.bind(connectionId, KEPT_SCANS),
@@ -575,6 +580,13 @@ async function withChanges(db: Database, seen: Seen): Promise<Seen> {
 	return seen;
 }
 
+/**
+ * In the upsert: a finding that was filed by hand, was gone for more than the flap period (`?6`)
+ * and is there again.
+ */
+const RETURNED = `finding.track_state IN ('filed', 'proposed') AND excluded.resolved_at IS NULL
+	AND excluded.last_seen_at - finding.resolved_at > ?6`;
+
 async function apply(
 	db: Database,
 	connection: Claimed,
@@ -589,7 +601,9 @@ async function apply(
 		.all<Known>();
 	// A connection's first good scan finds what was already there, which is no alert: those findings
 	// count as told. They still show as New to members, who have not seen them.
+	// A connection with findings has had one, even where its row was pruned before it was kept.
 	const baseline =
+		known.length === 0 &&
 		(await db.$client
 			.prepare("SELECT 1 AS one FROM scan WHERE connection_id = ?1 AND outcome = 'ok' LIMIT 1")
 			.bind(connection.id)
@@ -691,7 +705,14 @@ async function apply(
 				AND (finding.hooked_at IS NULL OR finding.hooked_at = finding.first_seen_at)
 				THEN excluded.last_seen_at ELSE excluded.raised_at END,
 			site_state = excluded.site_state, site_note = excluded.site_note,
-			site_checked_at = excluded.site_checked_at
+			site_checked_at = excluded.site_checked_at,
+			-- Back after the flap period, it is a new problem: what was filed and asked for was the old one.
+			track_state = CASE WHEN ${RETURNED} THEN NULL ELSE finding.track_state END,
+			track_issue_key = CASE WHEN ${RETURNED} THEN NULL ELSE finding.track_issue_key END,
+			track_issue_url = CASE WHEN ${RETURNED} THEN NULL ELSE finding.track_issue_url END,
+			track_filed_at = CASE WHEN ${RETURNED} THEN NULL ELSE finding.track_filed_at END,
+			track_filed_by = CASE WHEN ${RETURNED} THEN NULL ELSE finding.track_filed_by END,
+			fix_requested_at = CASE WHEN ${RETURNED} THEN NULL ELSE finding.fix_requested_at END
 		WHERE finding.connection_id = excluded.connection_id`,
 	);
 	const resolve = db.$client.prepare(
@@ -726,6 +747,7 @@ async function apply(
 					}),
 				),
 				baseline ? finished : null,
+				FLAP_QUIET_MS,
 			),
 		),
 		...chunks(

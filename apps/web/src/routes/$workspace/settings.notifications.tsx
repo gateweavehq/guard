@@ -13,9 +13,9 @@ const TEXT = {
 	title: "Notifications",
 	intro: (workspace: string) =>
 		`Choose what Guard emails you about ${workspace}. This is only for you: everyone chooses their own.`,
-	alerts: "New critical and high findings",
+	alerts: "Alerts: findings, account changes, credential incidents",
 	alertsHint:
-		"One email after a scan that finds new serious findings, at most one an hour, listing each by title and where it is.",
+		"At most one email an hour: new critical and high findings by title and where they are, changes in a Cloudflare account to check, and credential incidents from Track.",
 	digest: "Weekly summary",
 	digestHint:
 		"On Mondays: what is open by severity, what is new and resolved this week, and how many requests the WAF stopped or challenged.",

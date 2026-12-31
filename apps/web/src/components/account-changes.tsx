@@ -42,9 +42,10 @@ export function AccountChanges({ view }: { view: AccountChangesView }) {
 			<div className="space-y-3 border-t p-3">
 				{problem && <p>{problem}</p>}
 				{view.behind && <p>Behind: there is more in the log, read within the hour.</p>}
-				{view.outcome === "ok" && view.changes.length === 0 && (
+				{/* While behind, part of the log is unread, so nothing can be said to be missing. */}
+				{view.outcome === "ok" && !view.behind && view.changes.length === 0 && view.readFrom && (
 					<p className="text-muted-foreground">
-						No change of a kind that is listed here in the last 90 days.
+						No change of a kind that is listed here since <DateTime at={view.readFrom} />.
 					</p>
 				)}
 				{view.changes.length > 0 && (

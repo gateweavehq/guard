@@ -4,6 +4,7 @@ import { zoneDashboardUrl } from "./dashboard-links";
 import {
 	actionName,
 	activityOf,
+	allFine,
 	checksOf,
 	filterZones,
 	issuesOf,
@@ -269,5 +270,16 @@ describe("dashboard links", () => {
 		expect(zoneDashboardUrl("acc", "x/../y", "security_rules")).toBe(
 			"https://dash.cloudflare.com/acc/x%2F..%2Fy/security/security-rules",
 		);
+	});
+});
+
+describe("everything looking fine", () => {
+	it("is said only while no check is worth a look or unreadable", () => {
+		expect(allFine([zone("a"), zone("b")])).toBe(true);
+		// All rules off is no line of the overview, yet its card says it is worth a look.
+		const off = zone("c", { custom: { state: "ok", value: { total: 3, enabled: 0 } } });
+		expect(overviewOf([off])).toEqual([]);
+		expect(allFine([zone("a"), off])).toBe(false);
+		expect(allFine([zone("d", { bot: { state: "failed", failure: "unavailable" } })])).toBe(false);
 	});
 });

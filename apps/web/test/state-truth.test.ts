@@ -108,3 +108,107 @@ describe("a finding that turns serious later", () => {
 		await t.world.dispose();
 	});
 });
+
+describe("a connection that works again after a long outage", () => {
+	it.each([
+		["the failures pushed the last good scan out of the list", false],
+		["the good scan is already gone", true],
+	])("mails what is new when %s", async (_name, pruned) => {
+		const t = await connected(pruned ? [insight("i0", "exposed_ssh_server", "Low")] : []);
+		await t.world.guard.db
+			.prepare(
+				`INSERT INTO scan (id, connection_id, started_at, finished_at, outcome, found, new, resolved)
+				WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 29)
+				SELECT 'failed-' || i, ?1, ?2 + i, ?2 + i, 'unavailable', 0, 0, 0 FROM n`,
+			)
+			.bind(t.connectionId, Date.now())
+			.run();
+		t.account.status = 500;
+		await t.world.scanDue([t.connectionId]);
+		if (pruned) {
+			await t.world.guard.db.prepare("DELETE FROM scan WHERE outcome = 'ok'").run();
+		}
+		t.account.status = undefined;
+		t.account.insights.push(insight("i1", "exposed_rdp_server", "Critical"));
+		await t.world.scanDue([t.connectionId]);
+		expect(await emails(t.world, "serious finding")).toHaveLength(1);
+		await t.world.dispose();
+	});
+});
+
+describe("a finding that was filed, left and came back", () => {
+	it.each([
+		["after the flap period", 2 * DAY, null],
+		["within it", DAY / 24, "filed"],
+	])("keeps its marks only when it flapped: %s", async (_name, away, state) => {
+		const found = insight("i1", "exposed_rdp_server", "Critical");
+		const t = await connected([found]);
+		await t.world.guard.db
+			.prepare(
+				`UPDATE finding SET track_state = 'filed', track_issue_key = 'DEMO-1',
+					track_issue_url = 'https://track.example/DEMO-1', track_filed_at = 1, fix_requested_at = 1`,
+			)
+			.run();
+		t.account.insights = [];
+		await t.world.scanDue([t.connectionId]);
+		await t.world.guard.db
+			.prepare("UPDATE finding SET resolved_at = ?1")
+			.bind(Date.now() - away)
+			.run();
+		t.account.insights = [found];
+		await t.world.scanDue([t.connectionId]);
+		const row = await t.world.guard.db
+			.prepare(
+				"SELECT resolved_at, track_state, track_issue_key, track_issue_url, fix_requested_at FROM finding",
+			)
+			.first();
+		expect(row).toEqual({
+			resolved_at: null,
+			track_state: state,
+			track_issue_key: state && "DEMO-1",
+			track_issue_url: state && "https://track.example/DEMO-1",
+			fix_requested_at: state && 1,
+		});
+		await t.world.dispose();
+	});
+});
+
+describe("a zone whose yesterday was not read", () => {
+	it("does not say there were no rule events", async () => {
+		const world = await startWorld();
+		world.upstream.addAccount(ACCOUNT_ID, cloudflareToken(1));
+		const zone = world.upstream.addZone(ACCOUNT_ID, "example.com");
+		const day = (back: number) => new Date(Date.now() - back * DAY).toISOString().slice(0, 10);
+		zone.days[day(2)] = {
+			actions: [{ action: "block", source: "firewallCustom", count: 5 }],
+			countries: [],
+			hosts: [],
+		};
+		await world.connectCloudflare(ACCOUNT_ID, cloudflareToken(1), "Main");
+		const page = async () => (await world.page(`/${world.slug}/traffic`)).text;
+		expect(await page()).toContain("No rule events for yesterday.");
+		await world.guard.db.prepare("UPDATE traffic_zone SET last_day = ?1").bind(day(2)).run();
+		await world.guard.db.prepare("DELETE FROM traffic_count WHERE day = ?1").bind(day(1)).run();
+		const after = await page();
+		expect(after).toContain("Yesterday has not been read yet.");
+		expect(after).not.toContain("No rule events for yesterday.");
+		await world.dispose();
+	});
+});
+
+describe("an account's changes", () => {
+	it("are said to be missing only since the date read from, and not while behind", async () => {
+		const world = await startWorld();
+		const account = world.upstream.addAccount(ACCOUNT_ID, cloudflareToken(1));
+		account.auditLog = [];
+		await world.connectCloudflare(ACCOUNT_ID, cloudflareToken(1), "Main");
+		const view = async () => (await world.connections()).body.connections[0]?.accountChanges;
+		const readFrom = (await view())?.readFrom ?? 0;
+		expect(Math.abs(Date.now() - 30 * DAY - readFrom)).toBeLessThan(DAY);
+		const page = async () => (await world.page(`/${world.slug}/connections`)).text;
+		expect(await page()).toContain("No change of a kind that is listed here since");
+		await world.guard.db.prepare("UPDATE connection SET changes_behind = 1").run();
+		expect(await page()).not.toContain("No change of a kind that is listed here");
+		await world.dispose();
+	});
+});
