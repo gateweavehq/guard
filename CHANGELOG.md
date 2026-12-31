@@ -10,6 +10,26 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-31
+
+An assistant can ask how each of your sites is protected, and a daily scan keeps its hour.
+
+### Added
+
+- **`protection_summary` for assistants.** Over MCP, an assistant can read the protection settings of each
+  zone that Guard last saw, together with when it saw them. It only reads, and only what a member of the workspace
+  sees on the page. ([#189](https://github.com/gateweavehq/guard/pull/189))
+
+### Fixed
+
+- **A daily scan no longer moves back by an hour every day.** The next scan was due a minute after the hourly run
+  had passed, so it waited for the next one. The run now takes what is due within ten minutes.
+  ([#190](https://github.com/gateweavehq/guard/pull/190))
+
+### Upgrade
+
+There is no migration, and no new variable, secret or binding. You can go back to 0.16.2 and lose nothing.
+
 ## [0.16.2] - 2026-12-31
 
 A person keeps to one account at the sign-in provider.
