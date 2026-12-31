@@ -121,6 +121,8 @@ export interface FindingView {
 	remediationSource: RemediationSource | null;
 	/** The translation key Cloudflare sent instead of remediation prose, when it did. */
 	remediationKey: string | null;
+	/** What asking the site showed, for the kinds Guard checks itself; null otherwise. */
+	siteNote: string | null;
 	firstSeenAt: number;
 	lastSeenAt: number;
 	/** When it became news (`finding.raised_at`), which is what "New" counts from. */

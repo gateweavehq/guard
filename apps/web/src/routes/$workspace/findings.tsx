@@ -507,6 +507,7 @@ function FindingHeading({
 function Guidance({ finding }: { finding: FindingView }) {
 	return (
 		<>
+			{finding.siteNote && <p className="wrap-anywhere text-sm">{finding.siteNote}</p>}
 			{finding.remediation && (
 				<p className="wrap-anywhere text-sm">
 					<span className="font-medium">{remediationLabel(finding.remediationSource)}</span>{" "}
@@ -542,7 +543,8 @@ function GroupedFindingRow({
 		(member) =>
 			member.remediation === first.remediation &&
 			member.remediationSource === first.remediationSource &&
-			member.remediationKey === first.remediationKey,
+			member.remediationKey === first.remediationKey &&
+			member.siteNote === first.siteNote,
 	);
 	return (
 		<li>

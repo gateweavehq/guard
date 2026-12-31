@@ -156,6 +156,11 @@ export const finding = sqliteTable(
 		notifiedAt: integer("notified_at", { mode: "timestamp_ms" }),
 		/** Null while the problem is open. */
 		resolvedAt: integer("resolved_at", { mode: "timestamp_ms" }),
+		/** Where the finding stands with the check that asks the site (`settings-check.ts`). */
+		siteState: text("site_state", { enum: ["closed", "flapped", "confirming"] }),
+		/** What that check last saw, in words for a person; null when it has nothing to say. */
+		siteNote: text("site_note"),
+		siteCheckedAt: integer("site_checked_at"),
 		dismissedAt: integer("dismissed_at", { mode: "timestamp_ms" }),
 		/** An admin's user id. Not a foreign key, as `connection.added_by`. */
 		dismissedBy: text("dismissed_by"),
