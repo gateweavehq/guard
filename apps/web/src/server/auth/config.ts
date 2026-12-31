@@ -5,9 +5,10 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { betterAuth } from "better-auth/minimal";
 import { jwt, organization } from "better-auth/plugins";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
-import { and, count, eq, gt } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { invitationLink } from "../../lib/invitation-link";
 import { slugProblem } from "../../lib/slug";
+import { holdsWebAddress } from "../../lib/web-address";
 import type { Database } from "../db";
 import { schema } from "../db";
 import type { Mailer } from "../email/mailer";
@@ -58,6 +59,8 @@ export interface AuthConfig {
 	allowPasswordTry?: ((userId: string) => Promise<boolean>) | undefined;
 	/** Whether this person may be emailed about those tries running out. Never without it. */
 	allowSpentTriesEmail?: ((userId: string) => Promise<boolean>) | undefined;
+	/** Whether this person may send another invitation by email today. Unlimited without it. */
+	allowInvitationEmail?: ((userId: string) => Promise<boolean>) | undefined;
 }
 
 /**
@@ -271,23 +274,17 @@ export function createAuth(config: AuthConfig) {
 						// people who proved they own their address send them, and only so many a day;
 						// everyone else shares the link by hand, as before.
 						if (!inviter.user.emailVerified) return;
-						const since = new Date(Date.now() - DAY_MS);
-						const sent = await config.db
-							.select({ n: count() })
-							.from(schema.invitation)
-							.where(
-								and(
-									eq(schema.invitation.inviterId, inviter.user.id),
-									gt(schema.invitation.createdAt, since),
-								),
-							)
-							.get();
-						if ((sent?.n ?? 0) > INVITATION_EMAILS_PER_DAY) {
+						const origin = appOrigin(config.baseURL, request);
+						if (!origin) return;
+						// Counted as each email goes out: sending one again adds no row, and rows go
+						// with their workspace.
+						if (
+							config.allowInvitationEmail &&
+							!(await config.allowInvitationEmail(inviter.user.id))
+						) {
 							console.warn("auth: invitation email skipped, daily limit reached");
 							return;
 						}
-						const origin = appOrigin(config.baseURL, request);
-						if (!origin) return;
 						await mailer.send({
 							to: email,
 							...invitationEmail({
@@ -302,9 +299,11 @@ export function createAuth(config: AuthConfig) {
 				organizationHooks: {
 					beforeCreateOrganization: async ({ organization }) => {
 						assertSlug(organization.slug ?? "");
+						assertWorkspaceName(organization.name);
 					},
 					beforeUpdateOrganization: async ({ organization }) => {
 						if (organization.slug) assertSlug(organization.slug);
+						assertWorkspaceName(organization.name);
 					},
 					// The plugin deletes the members first, which the owner trigger would refuse. With the
 					// workspace gone they follow by cascade, and the plugin finds nothing left to delete.
@@ -360,11 +359,6 @@ export const INVITATION_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
 /** How long an emailed verification link works. */
 export const VERIFICATION_LIFETIME_SECONDS = 24 * 60 * 60;
 
-/** How many invitations one person can send by email in a day. More still work as links. */
-export const INVITATION_EMAILS_PER_DAY = 100;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /** Owners and admins can invite, matching Better Auth's default access control. */
 function canInvite(role: string) {
 	return role.split(",").some((r) => r.trim() === "owner" || r.trim() === "admin");
@@ -374,6 +368,15 @@ function canInvite(role: string) {
 function appOrigin(baseURL: string | undefined, request: Request | undefined) {
 	if (baseURL) return new URL(baseURL).origin;
 	return request ? new URL(request.url).origin : undefined;
+}
+
+/** A workspace's name goes into invitation emails. */
+function assertWorkspaceName(name: string | undefined) {
+	if (name && holdsWebAddress(name)) {
+		throw new APIError("BAD_REQUEST", {
+			message: "A workspace name cannot contain a web address.",
+		});
+	}
 }
 
 /** Workspace slugs are URL segments, so they must not collide with app routes. */

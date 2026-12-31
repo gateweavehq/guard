@@ -51,6 +51,21 @@ export async function allowSpentTriesEmail(userId: string): Promise<boolean> {
 	return allowed;
 }
 
+/**
+ * Invitations one person can send by email in a day, in however many workspaces and however often
+ * sent again: 100 at once, refilling over a day. More still work as links.
+ */
+export const INVITATION_EMAILS_PER_PERSON: Rule[] = [{ window: 24 * 60 * 60, max: 100 }];
+
+/** Whether this person may send another invitation by email. Counts this one if so. */
+export async function allowInvitationEmail(userId: string): Promise<boolean> {
+	const { allowed } = await consumeDurably(
+		`invitation-email:${userId}`,
+		INVITATION_EMAILS_PER_PERSON,
+	);
+	return allowed;
+}
+
 /** "Scan now" on one connection: once in five minutes, however many admins press it. */
 export const SCAN_NOW_PER_CONNECTION: Rule[] = [{ window: 5 * 60, max: 1 }];
 

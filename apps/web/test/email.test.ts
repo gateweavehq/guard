@@ -239,6 +239,96 @@ describe("email verification", () => {
 	});
 });
 
+describe("the invitation emails one person sends in a day", () => {
+	it("counts each email, sent again or for a workspace since deleted", async () => {
+		const cookie = await signUp(
+			"203.0.113.60",
+			"Noa Berg",
+			"noa@example.com",
+			"a-long-test-password",
+		);
+		await guard.db
+			.prepare("UPDATE user SET email_verified = 1 WHERE email = ?")
+			.bind("noa@example.com")
+			.run();
+
+		let calls = 0;
+		// A new client address before the per-client limit of the route is reached.
+		const post = (path: string, body: object) =>
+			authApi(path, { client: `198.51.100.${1 + Math.floor(calls++ / 8)}`, cookie, body });
+		async function workspace(slug: string) {
+			const response = await post("/organization/create", { name: slug, slug });
+			expect(response.status).toBe(200);
+			return ((await response.json()) as { id: string }).id;
+		}
+		async function invite(organizationId: string, email: string, resend = false) {
+			const body = { email, role: "member", organizationId, resend };
+			expect((await post("/organization/invite-member", body)).status).toBe(200);
+		}
+
+		// A hundred emails from twenty invitations, so that no address gets more than it may.
+		const first = await workspace("first-one");
+		for (let n = 0; n < 100; n++) {
+			await invite(first, `guest${n % 20}@limit.test`, n >= 20);
+		}
+		expect((await post("/organization/delete", { organizationId: first })).status).toBe(200);
+		await invite(await workspace("second-one"), "one-more@limit.test");
+
+		for (let attempt = 0; attempt < 100; attempt++) {
+			if (guard.logs.some((log) => log.message.includes("daily limit reached"))) break;
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+		expect(guard.logs.some((log) => log.message.includes("daily limit reached"))).toBe(true);
+		expect(await emailsTo("one-more@limit.test")).toEqual([]);
+	}, 120_000);
+});
+
+describe("names that go into invitation emails", () => {
+	const client = "203.0.113.70";
+
+	it("cannot be given a web address, when made or renamed", async () => {
+		const refusedSignUp = await authApi("/sign-up/email", {
+			client,
+			body: {
+				name: "see www.one.example",
+				email: "ida@example.com",
+				password: "a-long-test-password",
+			},
+		});
+		expect(refusedSignUp.status).toBe(400);
+		expect(await refusedSignUp.json()).toMatchObject({
+			message: "A name cannot contain a web address.",
+		});
+
+		const cookie = await signUp(client, "Ida Lund", "ida@example.com", "a-long-test-password");
+		const post = (path: string, body: object) => authApi(path, { client, cookie, body });
+		const renamed = await post("/update-user", { name: "https://one.example" });
+		expect(renamed.status).toBe(400);
+
+		const refused = await post("/organization/create", { name: "one.example/a", slug: "ida-one" });
+		expect(refused.status).toBe(400);
+		expect(await refused.json()).toMatchObject({
+			message: "A workspace name cannot contain a web address.",
+		});
+
+		const created = await post("/organization/create", { name: "Ida Inc. St. Ives", slug: "ida" });
+		expect(created.status).toBe(200);
+		const { id: organizationId } = (await created.json()) as { id: string };
+		const update = await post("/organization/update", {
+			organizationId,
+			data: { name: "www.one.example" },
+		});
+		expect(update.status).toBe(400);
+		// A name stored before this rule stays, and the rest of the workspace can still change.
+		await guard.db
+			.prepare("UPDATE organization SET name = 'one.example' WHERE id = ?")
+			.bind(organizationId)
+			.run();
+		const moved = await post("/organization/update", { organizationId, data: { slug: "ida-two" } });
+		expect(moved.status).toBe(200);
+	});
+});
+
 describe("limits", () => {
 	it("caps the emails one address gets, however many clients ask for them", async () => {
 		// Signing up sends the first one, to verify the address.
