@@ -73,6 +73,12 @@ const HOUR = 60 * 60 * 1000;
 export const SCAN_EVERY_MS = 24 * HOUR;
 /** After a failure that passes with time, such as a spent rate limit, the next try comes sooner. */
 export const RETRY_AFTER_FAILURE_MS = HOUR;
+/**
+ * A scan is written down as due a full interval after the one before it ended, a minute or so past
+ * the hour. The hourly run takes what is due within this long as well: without it the run on the
+ * hour comes too early, and a daily scan moves back by an hour every day.
+ */
+export const DUE_SOON_MS = 10 * 60 * 1000;
 /** A scan that has not finished in this long is taken to have died, and may be started again. */
 export const SCAN_LEASE_MS = 10 * 60 * 1000;
 /** How many connections one run of the hourly trigger scans, at most. */
@@ -115,10 +121,10 @@ async function claim(db: Database, id: string, now: number, onlyDue: boolean) {
 			`UPDATE connection SET scan_started_at = ?1
 			WHERE id = ?2
 				AND (scan_started_at IS NULL OR scan_started_at < ?3)
-				AND (?4 = 0 OR next_scan_at <= ?1)
+				AND (?4 = 0 OR next_scan_at <= ?5)
 			RETURNING id, organization_id, kind, target, token_sealed`,
 		)
-		.bind(now, id, now - SCAN_LEASE_MS, onlyDue ? 1 : 0)
+		.bind(now, id, now - SCAN_LEASE_MS, onlyDue ? 1 : 0, now + DUE_SOON_MS)
 		.first<Claimed>();
 }
 
@@ -627,7 +633,7 @@ export async function scanDue(
 			WHERE next_scan_at <= ?1 AND (scan_started_at IS NULL OR scan_started_at < ?2)
 			ORDER BY next_scan_at, id LIMIT ?3`,
 		)
-		.bind(now, now - SCAN_LEASE_MS, SCANS_PER_RUN)
+		.bind(now + DUE_SOON_MS, now - SCAN_LEASE_MS, SCANS_PER_RUN)
 		.all<{ id: string }>();
 	let scanned = 0;
 	let failed = 0;

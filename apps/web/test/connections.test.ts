@@ -1508,6 +1508,31 @@ describe("the cap on connections", () => {
 	});
 });
 
+describe("the hourly run", () => {
+	it("takes a connection that is due a few minutes after the hour, and no other", async () => {
+		const world = await startWorld();
+		try {
+			const token = cloudflareToken(1);
+			world.upstream.addAccount(ACCOUNT_ID, token, [insight("i1", "dmarc")]);
+			const { connection } = await world.connectCloudflare(ACCOUNT_ID, token);
+			const dueIn = async (minutes: number) => {
+				const next = Date.now() + minutes * 60_000;
+				await world.guard.db
+					.prepare("UPDATE connection SET next_scan_at = ?2 WHERE id = ?1")
+					.bind(connection.id, next)
+					.run();
+				await world.guard.runScheduled(0, "0 * * * *");
+				return (await world.connectionRow(connection.id))?.next_scan_at !== next;
+			};
+			expect(await dueIn(30)).toBe(false);
+			// Yesterday's scan ended two minutes past the hour.
+			expect(await dueIn(2)).toBe(true);
+		} finally {
+			await world.dispose();
+		}
+	});
+});
+
 describe("a changed SECRETS_KEY", () => {
 	it("has the daily run seal tokens again under the new key, and scans keep working", async () => {
 		const OLD = Buffer.alloc(32, 1).toString("base64");
