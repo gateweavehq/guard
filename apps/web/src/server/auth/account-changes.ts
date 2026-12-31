@@ -1,5 +1,6 @@
 import { APIError } from "better-auth/api";
 import * as v from "valibot";
+import { holdsWebAddress } from "../../lib/web-address";
 import type { Mailer } from "../email/mailer";
 import { passwordChangedEmail } from "../email/templates";
 
@@ -13,11 +14,22 @@ const INVALID_NAME = {
 	message: "Enter a name of at most 100 characters.",
 };
 
+const NAME_WITH_ADDRESS = {
+	code: "NAME_HAS_ADDRESS",
+	message: "A name cannot contain a web address.",
+};
+
+/** Names go into invitation emails, so none is taken with an address in it. */
+function withoutAddress(value: string): string {
+	if (holdsWebAddress(value)) throw APIError.from("BAD_REQUEST", NAME_WITH_ADDRESS);
+	return value;
+}
+
 /** A name as Guard keeps it. Refuses one nobody could show beside what they do. */
 export function validName(value: unknown): string {
 	const parsed = v.safeParse(name, value);
 	if (!parsed.success) throw APIError.from("BAD_REQUEST", INVALID_NAME);
-	return parsed.output;
+	return withoutAddress(parsed.output);
 }
 
 const rename = v.strictObject({ name });
@@ -29,6 +41,7 @@ const rename = v.strictObject({ name });
 export function validRename(body: unknown): { name: string } {
 	const parsed = v.safeParse(rename, body);
 	if (!parsed.success) throw APIError.from("BAD_REQUEST", INVALID_NAME);
+	withoutAddress(parsed.output.name);
 	return parsed.output;
 }
 

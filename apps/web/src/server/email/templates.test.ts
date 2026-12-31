@@ -40,6 +40,21 @@ describe("invitationEmail", () => {
 		expect(email.html).toContain("&lt;img src=x onerror=alert(1)&gt;");
 	});
 
+	it("shows a name that holds a web address without making a link of it", () => {
+		const email = invitationEmail({
+			...base,
+			inviter: { name: "see https://one.example/a", email: "m@example.com" },
+			workspace: "www.two.example",
+		});
+		const written = `${email.subject}\n${email.text}\n${email.html}`;
+		expect(written).not.toContain("https://one.example");
+		expect(written).not.toContain("one.example");
+		expect(written).not.toContain("www.two");
+		expect(written).not.toContain("two.example");
+		expect(email.subject).toContain("www\u2024two\u2024example");
+		expect(email.text).toContain(base.url);
+	});
+
 	it("counts down to a day, never zero", () => {
 		const email = invitationEmail({ ...base, expiresAt: now + 3 * 60 * 60 * 1000 });
 		expect(email.text).toContain("expires in 1 day.");
