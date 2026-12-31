@@ -10,6 +10,7 @@ import { zoneDashboardUrl } from "#/lib/dashboard-links";
 import {
 	actionName,
 	activityOf,
+	allFine,
 	type Check,
 	type CheckStatus,
 	checksOf,
@@ -34,6 +35,7 @@ const TEXT = {
 	noZones: "Guard has not listed any zone yet. The next scan does.",
 	overviewHeading: "Across all zones",
 	allFine: "Everything Guard can read looks fine on every zone.",
+	seeZones: "Some checks are worth a look or could not be read. The zones below say which.",
 	allFineUnread: "Guard has not read any zone's protection yet. The next scan does.",
 	filterHint: "Pick a line to show only the zones it is about.",
 	showing: (shown: number, of: number) => `Showing ${shown} of ${of} zones`,
@@ -119,7 +121,7 @@ function ProtectionPage() {
 						</h2>
 						{lines.length === 0 ? (
 							<p className="rounded-lg border p-4 text-sm text-muted-foreground">
-								{anyRead ? TEXT.allFine : TEXT.allFineUnread}
+								{!anyRead ? TEXT.allFineUnread : allFine(page.zones) ? TEXT.allFine : TEXT.seeZones}
 							</p>
 						) : (
 							<>

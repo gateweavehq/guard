@@ -60,6 +60,7 @@ const TEXT = {
 		`${percent > 0 ? "+" : percent < 0 ? "−" : ""}${Math.abs(percent)}% on last week`,
 	rulesHeading: "Top rules yesterday",
 	rulesNone: "No rule events for yesterday.",
+	rulesUnread: "Yesterday has not been read yet.",
 	countriesHeading: "Top countries, last 7 days",
 	hostsHeading: "Top hosts, last 7 days",
 	none: "None.",
@@ -202,7 +203,7 @@ function ZoneCard({ zone, connectionName }: { zone: TrafficZoneView; connectionN
 						</p>
 					</div>
 					<div className="grid gap-4 sm:grid-cols-3">
-						<Rules rules={zone.rules} />
+						<Rules rules={zone.rules} read={zone.series.at(-1)?.state === "read"} />
 						<Names heading={TEXT.countriesHeading} rows={zone.countries} />
 						<Names heading={TEXT.hostsHeading} rows={zone.hosts} />
 					</div>
@@ -224,12 +225,12 @@ function ZoneCard({ zone, connectionName }: { zone: TrafficZoneView; connectionN
 	);
 }
 
-function Rules({ rules }: { rules: TrafficRuleView[] }) {
+function Rules({ rules, read }: { rules: TrafficRuleView[]; read: boolean }) {
 	return (
 		<div className="min-w-0 space-y-1">
 			<h3 className="text-sm font-medium">{TEXT.rulesHeading}</h3>
 			{rules.length === 0 ? (
-				<p className="text-sm text-muted-foreground">{TEXT.rulesNone}</p>
+				<p className="text-sm text-muted-foreground">{read ? TEXT.rulesNone : TEXT.rulesUnread}</p>
 			) : (
 				<ol className="space-y-1.5 text-sm">
 					{rules.map((rule) => (

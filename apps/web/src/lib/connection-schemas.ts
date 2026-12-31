@@ -114,6 +114,8 @@ export interface AccountChangesView {
 	outcome: string | null;
 	/** There is more in the log than has been read. */
 	behind: boolean;
+	/** The time the changes here are read from, at most 90 days ago; null before a good read. */
+	readFrom: number | null;
 	/** Cloudflare's own audit log, which says who. */
 	logUrl: string;
 	/** Newest first. */

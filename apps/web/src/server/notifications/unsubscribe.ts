@@ -28,7 +28,7 @@ export async function handleUnsubscribe(request: Request, token: string, db: Dat
 			200,
 			"Stop these emails?",
 			target.kind === "alert"
-				? "You will no longer get an email when a scan finds new critical or high findings. Nothing else changes."
+				? "You will no longer get alert emails: new critical or high findings, account changes to check and credential incidents. Nothing else changes."
 				: "You will no longer get the Monday summary. Nothing else changes.",
 			{ button: "Stop these emails" },
 		);
@@ -55,7 +55,7 @@ export async function handleUnsubscribe(request: Request, token: string, db: Dat
 		200,
 		"These emails are off",
 		target.kind === "alert"
-			? "You will no longer get an email about new critical or high findings. You can turn it back on in the workspace's notification settings."
+			? "You will no longer get alert emails about findings, account changes or credential incidents. You can turn them back on in the workspace's notification settings."
 			: "You will no longer get the Monday summary. You can turn it back on in the workspace's notification settings.",
 		workspace
 			? { link: { label: "Notification settings", href: settingsUrl(workspace.slug) } }

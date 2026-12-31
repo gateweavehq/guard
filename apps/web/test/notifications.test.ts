@@ -525,7 +525,9 @@ describe("the unsubscribe link", () => {
 		// Looking at the link, as a scanner does, changes nothing.
 		const shown = await world.guard.fetch(link);
 		expect(shown.status).toBe(200);
-		expect(await shown.text()).toContain("Stop these emails");
+		const offered = await shown.text();
+		expect(offered).toContain("Stop these emails");
+		expect(offered).toContain("account changes to check and credential incidents");
 		expect((await settings(world, ada)).body).toMatchObject({
 			alertEmail: true,
 			digestEmail: true,
