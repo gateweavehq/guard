@@ -10,6 +10,28 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-31
+
+Guard shows what changed in a connected Cloudflare account, and emails the changes that matter.
+
+### Added
+
+- **What changed in the account.** The Connections page lists changes of the last 90 days: API tokens, members,
+  rules, DNS records, TLS settings and Access. It says what kind of change it was, in which product and when, and
+  links to Cloudflare's own log. Guard does not store who made it. This needs one more read permission on the
+  connection's token, "Account › Audit Logs › Read". Without it, the page says that nothing was read.
+  ([#195](https://github.com/gateweavehq/guard/pull/195))
+- **An email for the changes that matter.** The alert email also names an API token created or changed, a member
+  added or changed, a rule or ruleset deleted or switched off, and a DNS record that is no longer proxied. The
+  same people get it, with the same switch, at most once an hour. An account's first read sends nothing.
+  ([#196](https://github.com/gateweavehq/guard/pull/196))
+
+### Upgrade
+
+- Migrations 0023 and 0024 only add a table and columns. There is no new variable, secret or binding.
+- Existing connections work as before. To see changes, add the permission to the token in Cloudflare.
+- You can go back to 0.18.0: the list and its emails then stop, and nothing else changes.
+
 ## [0.18.0] - 2026-12-31
 
 Guard can call an address of yours when a scan finds something serious, and it asks your site before it
