@@ -10,11 +10,20 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-31
+
+Guard no longer reports server errors for host names that somebody only guessed.
+
 ### Fixed
 
 - **Requests for host names nobody made no longer count as a site's server errors when Guard's token
   may not read DNS.** Guard now asks public DNS whether the name exists, so no permission has to be
-  added.
+  added. ([#184](https://github.com/gateweavehq/guard/pull/184))
+
+### Security
+
+- **Two packages that Guard is built with are updated** to versions without known problems.
+  ([#183](https://github.com/gateweavehq/guard/pull/183))
 
 ## [0.16.0] - 2026-12-30
 
