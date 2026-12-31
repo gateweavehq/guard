@@ -488,6 +488,17 @@ token or its hint, an address, a lockfile's path or anything read from a request
 `BETTER_AUTH_URL`: the hourly run has no request to take the address from, so without it the email
 has no button and no unsubscribe link, and says where to change the setting instead.
 
+**The webhook.** An owner or admin can give a workspace one address, on the Notifications page, for
+Guard to call about new critical and high findings ([webhooks.md](webhooks.md) has what it sends).
+It is off until then. The hourly run does it after the scans and the emails (`server/webhooks`), so
+a scan never waits for a receiver. A call and the mark on its findings (`finding.hooked_at`) are one
+batch, so a finding goes into one call; findings raised before the address was added are never sent,
+and credential incidents are not sent at all. A call that does not arrive is tried again after 1, 2,
+4 and 8 hours and a day after the first try, then given up, and the page says so. The signing secret
+is sealed like a connection's token (place `webhook:<workspace id>`) and resealed with the others.
+The address must be public https, asked when it is saved and before each call; redirects are not
+followed, and the receiver's answer is never read beyond its status.
+
 ### Credential incident reports
 
 A deployment can designate one private GitHub repository for one workspace through the

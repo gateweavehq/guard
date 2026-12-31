@@ -6,12 +6,13 @@ import { observePrimary } from "./primary-key";
 import { isSealer, type Sealer, sealerFor } from "./secrets";
 import { type SecretsKeySettings, secretsKeys } from "./secrets-key";
 import { sourceKeyPlace, trackKeyPlace } from "./track/key";
+import { secretPlace } from "./webhooks/deliver";
 
 /**
  * Seals workspaces' secrets in D1 again under the current `SECRETS_KEY`, from the daily run: after
  * the key changed, with the old one kept as `SECRETS_KEY_PREVIOUS`, and for values sealed before
  * keys had ids. Each value is opened, sealed under the current key and written back only if it is
- * still the one that was read, so a token replaced meanwhile is left as it now is. Guard rotates connection tokens, Track keys, and the verifier and undo token of an approval attempt.
+ * still the one that was read, so a token replaced meanwhile is left as it now is. Guard rotates connection tokens, Track keys, webhook secrets, and the verifier and undo token of an approval attempt.
  */
 
 /** How many values one run seals again, at most. The next run takes the rest. */
@@ -168,6 +169,30 @@ export async function resealSecrets(
 		done.resealed += written.meta.changes;
 	}
 
+	// One webhook per workspace, like the Track key.
+	const { findingWebhook } = schema;
+	const hooks = await db
+		.select({ workspaceId: findingWebhook.organizationId, sealed: findingWebhook.secretSealed })
+		.from(findingWebhook)
+		.where(notCurrent(findingWebhook.secretSealed))
+		.orderBy(findingWebhook.organizationId)
+		.limit(Math.max(0, RESEAL_SECRETS_BATCH - done.resealed))
+		.all();
+	for (const row of hooks) {
+		const sealed = await again(row.workspaceId, secretPlace(row.workspaceId), row.sealed);
+		if (sealed === null) continue;
+		const written = await db
+			.update(findingWebhook)
+			.set({ secretSealed: sealed })
+			.where(
+				and(
+					eq(findingWebhook.organizationId, row.workspaceId),
+					eq(findingWebhook.secretSealed, row.sealed),
+				),
+			);
+		done.resealed += written.meta.changes;
+	}
+
 	const { trackConnect } = schema;
 	for (const field of ["verifierSealed", "undoSealed"] as const) {
 		const column = trackConnect[field];
@@ -231,6 +256,12 @@ export async function resealSecrets(
 			.where(and(eq(trackIntegration.sourceMode, 0), notCurrent(trackIntegration.keySealed)))
 			.get(),
 	]);
+	const leftHooks = await db
+		.select({ count: sql<number>`count(*)` })
+		.from(findingWebhook)
+		.where(notCurrent(findingWebhook.secretSealed))
+		.get();
+	done.left += leftHooks?.count ?? 0;
 	done.left += (leftSources?.count ?? 0) + (leftConnections?.count ?? 0) + (leftTrack?.count ?? 0);
 	done.settled =
 		previous !== null &&

@@ -15,6 +15,7 @@ import { resealSecrets } from "./server/reseal-secrets";
 import { newNonce, withSecurityHeaders } from "./server/security-headers";
 import { sweepConnect } from "./server/track/connect";
 import { reportDue } from "./server/track/report";
+import { deliverWebhooks } from "./server/webhooks/deliver";
 
 export { RateLimiter } from "./server/rate-limit";
 
@@ -105,6 +106,20 @@ export default {
 				console.error("reports: failed");
 			}
 			await notify(controller.scheduledTime);
+			// Last, so that a slow receiver holds up nothing else.
+			try {
+				const webhooks = await deliverWebhooks({
+					db,
+					settings: env,
+					origin: env.BETTER_AUTH_URL ? new URL(env.BETTER_AUTH_URL).origin : undefined,
+				});
+				// Counts only: the address and the findings are the workspace's own business.
+				if (webhooks.sent + webhooks.failed > 0) {
+					console.log(`webhooks: ${JSON.stringify(webhooks)}`);
+				}
+			} catch {
+				console.error("webhooks: failed");
+			}
 			return;
 		}
 		try {
