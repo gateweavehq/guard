@@ -176,6 +176,13 @@
       "when": 1798710912293,
       "tag": "0024_freezing_hairball",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1798751399692,
+      "tag": "0025_finding_raised_index",
+      "breakpoints": true
     }
   ]
 }

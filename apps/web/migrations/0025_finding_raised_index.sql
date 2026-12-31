@@ -1,0 +1,1 @@
+CREATE INDEX `finding_raised_idx` ON `finding` (`raised_at`,`organization_id`) WHERE resolved_at IS NULL AND dismissed_at IS NULL;

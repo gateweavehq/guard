@@ -1,5 +1,7 @@
+import { utcDay } from "@gateweave/guard-scan";
 import { type Column, inArray, lt } from "drizzle-orm";
 import { CHANGES_KEPT_MS } from "../connections/changes";
+import { KEPT_TRAFFIC_DAYS } from "./connections-schema";
 import type { Database } from "./index";
 import { schema } from "./index";
 
@@ -85,4 +87,15 @@ export async function pruneExpired(db: Database): Promise<void> {
 		.prepare("DELETE FROM account_change_count WHERE day < ?1")
 		.bind(new Date(changesFrom).toISOString().slice(0, 10))
 		.run();
+	// Traffic counts, 90 days. A scan deletes them too, but only after a read that worked.
+	const trafficFrom = utcDay(now.getTime() - KEPT_TRAFFIC_DAYS * 24 * 60 * 60 * 1000);
+	for (;;) {
+		const { meta } = await db.$client
+			.prepare(
+				"DELETE FROM traffic_count WHERE rowid IN (SELECT rowid FROM traffic_count WHERE day < ?1 LIMIT ?2)",
+			)
+			.bind(trafficFrom, BATCH)
+			.run();
+		if (meta.changes < BATCH) break;
+	}
 }
