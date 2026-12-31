@@ -10,6 +10,12 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Requests for host names nobody made no longer count as a site's server errors when Guard's token
+  may not read DNS.** Guard now asks public DNS whether the name exists, so no permission has to be
+  added.
+
 ## [0.16.0] - 2026-12-30
 
 The Findings page shows more at once, and a problem keeps its one Track issue when a repository changes its package manager.

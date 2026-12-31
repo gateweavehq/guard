@@ -1,4 +1,4 @@
-export type UpstreamService = "cloudflare" | "github" | "osv";
+export type UpstreamService = "cloudflare" | "github" | "osv" | "dns";
 
 /**
  * Why a call to a connected account or to OSV failed. The first three mean the connection needs

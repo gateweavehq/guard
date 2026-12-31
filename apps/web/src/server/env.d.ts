@@ -52,5 +52,7 @@ declare namespace Cloudflare {
 		CLOUDFLARE_API_URL?: string;
 		GITHUB_API_URL?: string;
 		OSV_API_URL?: string;
+		/** The same for the public DNS resolver: its whole address, such as `https://cloudflare-dns.com/dns-query`. */
+		DNS_QUERY_URL?: string;
 	}
 }

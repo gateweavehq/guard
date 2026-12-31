@@ -11,6 +11,17 @@ import { apiBase, type FetchOptions, readJson, send } from "./http";
 
 const ZONE_ID = /^[0-9a-f]{32}$/;
 
+/** Cloudflare's public resolver, which anyone may ask over HTTPS. */
+export const DNS_QUERY_API = "https://cloudflare-dns.com/dns-query";
+
+const NO_ERROR = 0;
+const NO_SUCH_NAME = 3;
+
+const queryResponse = v.object({
+	Status: v.number(),
+	Answer: v.optional(v.array(v.unknown())),
+});
+
 const recordsResponse = v.object({
 	success: v.literal(true),
 	result: v.array(v.object({ name: v.string() })),
@@ -82,4 +93,44 @@ export async function hostsWithoutRecords(
 		if (!found) without.add(host);
 	}
 	return without;
+}
+
+/**
+ * Of `hosts`, the ones public DNS gives no address, for a token that may not read the zone's
+ * records. A proxied record answers with Cloudflare's own addresses, so a name with neither an A nor
+ * an AAAA answer has no record a visitor could reach. A host outside the zone is never asked about.
+ * Throws when the resolver fails or answers anything but "here it is" and "no such name".
+ */
+export async function hostsWithoutAddress(
+	zone: { readonly name: string },
+	hosts: readonly string[],
+	options: FetchOptions = {},
+): Promise<Set<string>> {
+	const without = new Set<string>();
+	for (const host of hosts) {
+		if (!recordNamesFor(host, zone.name)) continue;
+		if (!(await hasAddress(host, options))) without.add(host);
+	}
+	return without;
+}
+
+async function hasAddress(host: string, options: FetchOptions): Promise<boolean> {
+	for (const type of ["A", "AAAA"]) {
+		const url = new URL(apiBase(options, "dns", DNS_QUERY_API));
+		url.searchParams.set("name", host);
+		url.searchParams.set("type", type);
+		const response = await send(
+			"dns",
+			url.toString(),
+			{ headers: { Accept: "application/dns-json" } },
+			options,
+		);
+		const answer = await readJson("dns", response, queryResponse);
+		if (answer.Status === NO_SUCH_NAME) return false;
+		if (answer.Status !== NO_ERROR) {
+			throw new UpstreamError("dns", "unavailable", `dns answered with code ${answer.Status}`);
+		}
+		if (answer.Answer?.length) return true;
+	}
+	return false;
 }

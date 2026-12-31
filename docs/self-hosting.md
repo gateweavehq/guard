@@ -143,6 +143,7 @@ because `wrangler.jsonc` sets `keep_vars`.
 | `CLOUDFLARE_API_URL`          | For tests and mirrors: where Cloudflare's API is reached. Unset: `https://api.cloudflare.com/client/v4`.           |
 | `GITHUB_API_URL`              | For tests and mirrors: where GitHub's API is reached. Unset: `https://api.github.com`.                             |
 | `OSV_API_URL`                 | For tests and mirrors: where OSV is reached. Unset: `https://api.osv.dev/v1`.                                      |
+| `DNS_QUERY_URL`               | For tests and mirrors: where public DNS is asked over HTTPS. Unset: `https://cloudflare-dns.com/dns-query`.        |
 
 ### Connect an AI assistant
 

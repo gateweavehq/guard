@@ -523,7 +523,33 @@ describe("server errors on names without a DNS record", () => {
 		);
 	});
 
-	it("counts every error, as before, when the token may not read DNS", async () => {
+	/** SEC-133: the live token may not read DNS, so a scan of invented names was a high finding. */
+	it("asks public DNS when the token may not read the zone's records", async () => {
+		const { zone, connect } = scanned(undefined);
+		world.upstream.publicDns.names = [zone.name];
+		try {
+			const { connection } = await connect();
+			expect(await errorsOf(connection.id)).toEqual([]);
+		} finally {
+			world.upstream.publicDns.names = null;
+		}
+	});
+
+	it("still counts 530s on a name public DNS knows", async () => {
+		const { zone, connect } = scanned(undefined);
+		world.upstream.publicDns.names = [`app.clearcote.${zone.name}`];
+		try {
+			const { connection } = await connect();
+			const [found] = await errorsOf(connection.id);
+			expect(found?.title).toBe(
+				`8.2% of visitor requests to ${zone.name} ended in a server error yesterday: 241 of 2,957, mostly 530`,
+			);
+		} finally {
+			world.upstream.publicDns.names = null;
+		}
+	});
+
+	it("counts every error when neither the token nor public DNS can tell", async () => {
 		const { zone, connect } = scanned(undefined);
 		const { connection } = await connect();
 		const [found] = await errorsOf(connection.id);
