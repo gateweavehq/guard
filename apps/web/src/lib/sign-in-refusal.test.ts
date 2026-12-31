@@ -11,6 +11,10 @@ describe("signInRefusal", () => {
 		expect(signInRefusal("account_not_linked")).toContain("already has an account");
 	});
 
+	it("points an address that has another sign-in back to it", () => {
+		expect(signInRefusal("unable_to_link_account")).toContain("another sign-in");
+	});
+
 	it("answers anything else in its own words, whatever the link says", () => {
 		const message = signInRefusal("<script>alert(1)</script>");
 		expect(message).toContain("did not work");
