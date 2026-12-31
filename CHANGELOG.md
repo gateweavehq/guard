@@ -10,6 +10,22 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.4] - 2026-12-31
+
+Daily traffic counts now go after 90 days even when a Cloudflare connection can no longer be read.
+
+### Fixed
+
+- **Old traffic counts.** Counts older than 90 days were deleted only after a read that worked. A connection with a
+  revoked token kept them until somebody removed it. The daily run now deletes them for every connection.
+  ([#209](https://github.com/gateweavehq/guard/pull/209))
+- **Hourly alerts read less.** The search for newly raised findings uses an index of open findings instead of reading
+  all of them. ([#209](https://github.com/gateweavehq/guard/pull/209))
+
+### If you run your own
+
+- One migration, `0025`, which only adds an index. No new setting.
+
 ## [0.19.3] - 2026-12-31
 
 A visitor who leaves early can no longer cause errors for others.
