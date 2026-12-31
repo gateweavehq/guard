@@ -5,6 +5,7 @@ import { db, getAuth, mcpResource } from "../auth";
 import { MCP_SCOPE } from "../auth/config";
 import { changeFindingsAs, findingOf, findingsOf } from "../connections/findings-gateway";
 import { connectionRefs, scanNow } from "../connections/gateway";
+import { protectionOf } from "../connections/protection-gateway";
 import { trafficActionsOf, trafficOf } from "../connections/traffic-gateway";
 import { allowMcpCall } from "../rate-limit";
 import { findMembership, listWorkspaces } from "../workspaces";
@@ -122,6 +123,7 @@ function accessFor(userId: string): GuardAccess {
 				connections: () => connectionRefs(member),
 				dismiss: (id, reason) => changeFindingsAs(member, slug, { action: "dismiss", id, reason }),
 				scan: (connectionId) => scanNow(member, connectionId),
+				protection: () => protectionOf(member),
 				traffic: async () => {
 					const [page, actions] = await Promise.all([trafficOf(member), trafficActionsOf(member)]);
 					return { page, actions };

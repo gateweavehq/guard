@@ -688,7 +688,8 @@ client and signs in in the browser. There is no key to copy.
   non-member gets the same "not found" as for a missing workspace, in the same words. What a role may
   do is not decided in the tools. Each tool calls the function the page's endpoint calls after
   "who is this member": `findingsOf`, `findingOf` and `changeFindingsAs` (`findings-gateway.ts`),
-  `scanNow` (`gateway.ts`) and `trafficOf` (`traffic-gateway.ts`). `list_connections` reads the
+  `scanNow` (`gateway.ts`), `protectionOf` (`protection-gateway.ts`) and `trafficOf`
+  (`traffic-gateway.ts`). `list_connections` reads the
   same connection rows through `connectionRefs`, without token fields. So a member's token can read
   and nothing else, an owner's or admin's can also dismiss a finding, with a reason held to the
   page's bounds, and start a scan under the page's limit of once in a few minutes per connection.
@@ -697,9 +698,12 @@ client and signs in in the browser. There is no key to copy.
   "new since I last looked", in the page's order, 50 by default and at most 200 a call, with a cursor
   that is only an offset); `get_finding` (all the page shows, for a package its installed and fixed
   versions, lockfile and repository, and who dismissed it and why); `dismiss_finding`;
-  `start_scan`, which waits for the scan and returns its outcome; and `traffic_summary` (the page's
+  `start_scan`, which waits for the scan and returns its outcome; `traffic_summary` (the page's
   periods: 14 days, this week against the last, yesterday's rules, the week's countries and hosts, and
-  what Cloudflare did by action; never addresses, user agents or paths, which Guard does not store).
+  what Cloudflare did by action; never addresses, user agents or paths, which Guard does not store);
+  and `protection_summary` (each zone's protection as the last scan stored it, with when it was read
+  and what differs from the advice; what Guard does not know is `unknown`, never off, and nothing is
+  read from Cloudflare for it).
   Reading through MCP does not clear the person's "New" badge.
 - **What is never returned:** a token, its hint, a sealed value, a rule's expression (Guard never
   reads one), the Track key, or anything of another workspace. A finding about multi-factor

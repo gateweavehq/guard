@@ -34,6 +34,7 @@ const NEEDS: Record<string, string> = {
 	dismiss_finding: `${SCOPE}; owner or admin (members get \`forbidden\`)`,
 	start_scan: `${SCOPE}; owner or admin (members get \`forbidden\`)`,
 	traffic_summary: `${SCOPE}; any member`,
+	protection_summary: `${SCOPE}; any member`,
 };
 
 type Listed = Awaited<ReturnType<Client["listTools"]>>["tools"][number];
