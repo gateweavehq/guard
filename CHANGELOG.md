@@ -10,6 +10,25 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-31
+
+Guard now says when something was not checked, and no longer calls old findings new.
+
+### Fixed
+
+- **"Everything is in order" is said only when everything was checked.** The Findings page and the Monday summary name
+  the connections that could not be read. ([#200](https://github.com/gateweavehq/guard/pull/200))
+- **A finding that became critical or high later** is now mailed.
+- **After a long series of failed scans**, new findings are mailed again.
+  ([#201](https://github.com/gateweavehq/guard/pull/201))
+- **A finding that came back** can be filed as an issue again.
+- **Unsubscribing from alerts** also stops mails about account changes and credential incidents. The page now says so.
+- **Traffic and Account changes** say how far they have read, not that nothing happened.
+
+### If you run your own
+
+- No migration.
+
 ## [0.19.0] - 2026-12-31
 
 Guard shows what changed in a connected Cloudflare account, and emails the changes that matter.
