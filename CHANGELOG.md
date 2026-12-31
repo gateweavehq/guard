@@ -10,6 +10,20 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-31
+
+A visitor who leaves early can no longer cause errors for others.
+
+### Fixed
+
+- **Errors after a cancelled page.** When someone left while the server was still setting up, sign-in and stored secrets
+  could fail for later requests of the same server instance.
+  ([#205](https://github.com/gateweavehq/guard/pull/205), [#206](https://github.com/gateweavehq/guard/pull/206))
+
+### If you run your own
+
+- No migration and no new setting.
+
 ## [0.19.2] - 2026-12-31
 
 Names in invitation emails no longer turn into links.
