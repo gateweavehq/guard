@@ -115,6 +115,8 @@ export const member = sqliteTable(
 	(table) => [
 		index("member_organizationId_idx").on(table.organizationId),
 		index("member_userId_idx").on(table.userId),
+		// One membership per person and workspace (migrations/0026_one_of_each.sql).
+		uniqueIndex("member_organization_user_unique").on(table.organizationId, table.userId),
 	],
 );
 
@@ -139,6 +141,10 @@ export const invitation = sqliteTable(
 	(table) => [
 		index("invitation_organizationId_idx").on(table.organizationId),
 		index("invitation_email_idx").on(table.email),
+		// One open invitation per address and workspace (migrations/0026_one_of_each.sql).
+		uniqueIndex("invitation_pending_unique")
+			.on(table.organizationId, table.email)
+			.where(sql`${table.status} = 'pending'`),
 	],
 );
 
