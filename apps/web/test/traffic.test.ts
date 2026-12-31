@@ -348,6 +348,42 @@ describe("reading traffic", () => {
 		expect((await world.trafficRows(kept.id)).length).toBeGreaterThan(0);
 		expect((await world.trafficZones(kept.id)).length).toBe(1);
 	});
+
+	it("deletes counts older than 90 days in the daily run, also for a connection that cannot be read", async () => {
+		const account = nextAccount();
+		world.upstream.addAccount(account, cloudflareToken(7));
+		const zone = world.upstream.addZone(account, "unread.example");
+		blocked(zone, 1, 10);
+		const { connection } = await world.connectCloudflare(account, cloudflareToken(7));
+		const insert = (back: number, rows: number) =>
+			world.guard.db
+				.prepare(
+					`WITH RECURSIVE row(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM row WHERE n < ?4)
+					INSERT INTO traffic_count (connection_id, organization_id, zone_id, day, dimension, key, action, source, count)
+					SELECT ?1, ?2, 'zone', ?3, 'host', 'h' || n, 'block', 'firewallCustom', 1 FROM row`,
+				)
+				.bind(connection.id, world.workspaceId, day(back), rows)
+				.run();
+		await insert(89, 1);
+		await insert(90, 1);
+		// More than one batch of the daily run.
+		await insert(91, 2500);
+		await insert(400, 1);
+		// The token is gone, so no read gets as far as the counts.
+		world.upstream.accounts.delete(account);
+		await world.scanDue([connection.id]);
+		const older = async () =>
+			(await world.trafficRows(connection.id)).filter((row) => row.day < day(90)).length;
+		expect(await older()).toBe(2501);
+
+		await world.guard.runScheduled();
+
+		expect(await older()).toBe(0);
+		const days = new Set((await world.trafficRows(connection.id)).map((row) => row.day));
+		expect(days.has(day(90))).toBe(true);
+		expect(days.has(day(89))).toBe(true);
+		expect(days.has(day(1))).toBe(true);
+	});
 });
 
 describe("the server error finding", () => {

@@ -215,7 +215,8 @@ Cloudflare), `apps/web/src/server/connections/traffic.ts` (what a scan reads, ju
   count, and for a rule its description, source and whether it is partial) and `traffic_zone` (the
   zones a connection last saw: id, name, plan, the first and last day of the contiguous run of days read, last failure). Both cascade from the
   workspace and from the connection, so removing a connection removes its traffic, and a zone that
-  leaves the account takes its counts with it. A scan deletes the connection's days older than 90.
+  leaves the account takes its counts with it. A scan deletes the connection's days older than 90, and the
+  daily run deletes every such day, so they go even when a connection can no longer be read.
   Guard asks only for `ruleId description source action sampleInterval datetime` of an event, and
   never for an address, a user agent, a path, a query, a ray id or an ASN;
   `packages/scan/test/traffic.test.ts` and `apps/web/test/traffic.test.ts` fail if a query names one,

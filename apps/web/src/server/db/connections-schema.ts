@@ -209,6 +209,10 @@ export const finding = sqliteTable(
 	},
 	(table) => [
 		uniqueIndex("finding_fingerprint_unique").on(table.organizationId, table.fingerprint),
+		// The hourly alert looks for open findings raised lately, over all workspaces.
+		index("finding_raised_idx")
+			.on(table.raisedAt, table.organizationId)
+			.where(sql`resolved_at IS NULL AND dismissed_at IS NULL`),
 		index("finding_connection_idx").on(table.connectionId),
 		index("finding_open_idx").on(table.organizationId, table.resolvedAt),
 		check(
