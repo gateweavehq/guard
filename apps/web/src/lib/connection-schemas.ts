@@ -96,6 +96,40 @@ export interface ConnectionView {
 	 * `unsupported` or `none`. Null for a Cloudflare connection and until the first scan.
 	 */
 	lockfilesOutcome: string | null;
+	/** What changed in a Cloudflare account; absent for a repository. */
+	accountChanges?: AccountChangesView;
+}
+
+/** The kinds of change to an account that are listed one by one; the rest are only counted. */
+export type ChangeKind =
+	| "token_changed"
+	| "member_changed"
+	| "rule_removed"
+	| "dns_unproxied"
+	| "tls_weakened"
+	| "access_removed";
+
+export interface AccountChangesView {
+	/** `ok`, or why the audit log was not read; null before the first try. */
+	outcome: string | null;
+	/** There is more in the log than has been read. */
+	behind: boolean;
+	/** Cloudflare's own audit log, which says who. */
+	logUrl: string;
+	/** Newest first. */
+	changes: {
+		id: string;
+		kind: ChangeKind;
+		action: "create" | "update" | "delete";
+		product: string;
+		resourceType: string;
+		resourceId: string | null;
+		/** How it was done, such as `dash` or `api_token`. */
+		context: string | null;
+		at: number;
+	}[];
+	/** Every change of the last 90 days, counted by product. */
+	products: { product: string; count: number }[];
 }
 
 export interface ConnectionsPage {

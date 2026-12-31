@@ -287,6 +287,27 @@ asked longest ago first. A scan of 100 names with an address makes 300 requests 
 - **The name does not answer** (no address, or no connection on either): open at low severity.
 - **A timeout, a server error or a refusal** changes nothing. An uncertain check closes nothing.
 
+### Changes
+
+A scan of a Cloudflare connection reads the account's audit log (`GET /accounts/{id}/logs/audit`)
+with Account › Audit Logs › Read, which is optional: without it the connections page says the log
+was not read, never that nothing changed. It asks for successful changes only, oldest first, from
+the newest entry it has read, and an hour before it for entries logged late; a first read goes 30
+days back. A scan reads at most five pages of 100; with more, the page says it is behind and the
+next run comes within the hour.
+
+The person is not stored, not even as a hash. `packages/scan/src/audit-log.ts` names the fields that
+are read: an entry's id, the action and its time, the product, type and id of what changed, the zone
+id, and the actor's type, context and token id. The request and response bodies are turned into
+three yes-or-no facts in memory and dropped. The page links to Cloudflare's own log for who.
+
+`account_change` keeps one row for each change worth a look: an API token created or changed, a
+member added or changed, a rule or ruleset deleted or switched off, a DNS record whose proxy was set
+off, a weak SSL mode or minimum TLS version set, an Access application or policy deleted. The log
+gives no earlier value, so "switched off" and "weakened" say what was set, not what it was before.
+`account_change_count` counts every change by product and day; an entry logged late is listed but
+not counted. Both are kept 90 days and deleted by the daily run.
+
 ### The account's API tokens
 
 Two findings Security Insights does not make (checked against the class list Guard knows,

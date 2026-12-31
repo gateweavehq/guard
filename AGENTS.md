@@ -101,6 +101,9 @@ These are load-bearing. Breaking one breaks users' data or security, usually sil
    expression can hold the customer's own secrets (a header value, an address in a skip rule). It is
    left out of the schemas in `packages/scan/src/protection.ts`, so it is stripped at the boundary,
    and no column holds it; tests fail if one is stored, returned or shown.
+   **Nor is who changed an account.** The audit log's actor email, address, user agent and names,
+   the request's path and its bodies are never parsed into what is kept
+   (`packages/scan/src/audit-log.ts`), stored or logged; tests fail if one is.
 4. **Workspaces are private.** Every server function that reads or changes workspace data checks
    the caller's membership in D1 first (`currentMember` in `apps/web/src/server/access.ts`, or
    `findMembership` for `/mcp`, which takes an OAuth access token and never a session cookie).
