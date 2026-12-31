@@ -205,6 +205,8 @@ export function startUpstreams() {
 	const queries: SeenQuery[] = [];
 	/** Each DNS record name asked for, as `<zone id> <name>`. */
 	const recordLookups: string[] = [];
+	/** The names public DNS knows, or null when the resolver is down. */
+	const publicDns: { names: string[] | null } = { names: null };
 	/** Set to make OSV fail, as when it is down. */
 	const osv = { down: false };
 	/** While set, Cloudflare answers only once it is done, as a slow account does. */
@@ -694,7 +696,20 @@ export function startUpstreams() {
 		"cloudflare.test": cloudflare,
 		"github.test": github,
 		"osv.test": osvAnswer,
+		"dns.test": dnsAnswer,
 	};
+
+	/** A public resolver's JSON answer: 0 with an address, or 3 for a name nobody made. */
+	function dnsAnswer(request: Request): Response {
+		const { names } = publicDns;
+		if (!names) return new Response(null, { status: 503 });
+		const name = new URL(request.url).searchParams.get("name") ?? "";
+		return Response.json(
+			names.includes(name)
+				? { Status: 0, Answer: [{ name, type: 1, TTL: 60, data: "192.0.2.1" }] }
+				: { Status: 3 },
+		);
+	}
 
 	const track = startFakeTrack();
 	// Track's calls are kept apart from `seen`, which tests of scans expect to hold Cloudflare's,
@@ -728,12 +743,14 @@ export function startUpstreams() {
 		/** The GraphQL queries among them, with their variables. */
 		queries,
 		recordLookups,
+		publicDns,
 		hosts,
 		/** The Worker's settings that point it here. */
 		settings: {
 			CLOUDFLARE_API_URL: "https://cloudflare.test/client/v4",
 			GITHUB_API_URL: "https://github.test",
 			OSV_API_URL: "https://osv.test/v1",
+			DNS_QUERY_URL: "https://dns.test/dns-query",
 		},
 		/** A Cloudflare account that accepts this token. */
 		addAccount(accountId: string, token: string, insights: FakeInsight[] = []) {

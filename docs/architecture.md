@@ -260,8 +260,10 @@ Cloudflare), `apps/web/src/server/connections/traffic.ts` (what a scan reads, ju
   `app.<zone>`, so no visitor of the site met it (SEC-123). The errors are counted by host as well,
   and only when a zone would get a finding are the busiest five hosts with 530s looked up
   (`hostsWithoutRecords`: the name itself, then a wildcard at each level up to the zone), with
-  Zone › DNS › Read, the optional permission DNSSEC reads with. Without it every error counts, as
-  before. Only whether a record exists is read, never its content.
+  Zone › DNS › Read, the optional permission DNSSEC reads with. Without it the
+  same hosts are looked up in public DNS over HTTPS (`hostsWithoutAddress`, Cloudflare's resolver,
+  no token sent): a name with neither an A nor an AAAA answer has no record. When that fails too,
+  every error counts. Only whether a record exists is read, never its content.
 - **The Traffic page** (`/$workspace/traffic`, `GET /api/traffic/<workspace>`) is for any member and
   answers a non-member as a missing workspace. Per zone it draws the stored days as inline SVG bars
   with a text summary beside it, and lists yesterday's top rules (marked "sampled", or "partial"), the

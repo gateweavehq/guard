@@ -2,6 +2,7 @@ import {
 	addDays,
 	type ErrorDay,
 	type FetchOptions,
+	hostsWithoutAddress,
 	hostsWithoutRecords,
 	isMitigated,
 	listZones,
@@ -481,7 +482,8 @@ export async function readConnectionTraffic(
 	});
 
 	// Where 530s would make a server error finding, the busiest of their host names are looked up in
-	// DNS. A zone whose records cannot be read (DNS › Read is optional) counts every error, as before.
+	// DNS. A zone whose records cannot be read (DNS › Read is optional) is asked about in public DNS;
+	// when that fails too, every error counts.
 	const errorDay = (zoneId: string) => {
 		const result = errors.get(zoneId);
 		return result?.ok ? result.days.find((one) => one.day === yesterday) : undefined;
@@ -502,7 +504,12 @@ export async function readConnectionTraffic(
 	});
 	await inParallel(lookups, PARALLEL, async ({ zone, hosts }) => {
 		try {
-			withoutRecords.set(zone.id, await hostsWithoutRecords(account, zone, hosts, options));
+			withoutRecords.set(
+				zone.id,
+				await hostsWithoutRecords(account, zone, hosts, options).catch(() =>
+					hostsWithoutAddress(zone, hosts, options),
+				),
+			);
 		} catch (error) {
 			failureOf(error);
 		}

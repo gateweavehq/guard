@@ -33,6 +33,8 @@ export interface ScanSettings extends SecretsKeySettings {
 	CLOUDFLARE_API_URL?: string | undefined;
 	GITHUB_API_URL?: string | undefined;
 	OSV_API_URL?: string | undefined;
+	/** The same for the public DNS resolver. */
+	DNS_QUERY_URL?: string | undefined;
 }
 
 export interface ScanDeps {
@@ -85,6 +87,7 @@ function fetchOptions(settings: ScanSettings): FetchOptions {
 			...(settings.CLOUDFLARE_API_URL ? { cloudflare: settings.CLOUDFLARE_API_URL } : {}),
 			...(settings.GITHUB_API_URL ? { github: settings.GITHUB_API_URL } : {}),
 			...(settings.OSV_API_URL ? { osv: settings.OSV_API_URL } : {}),
+			...(settings.DNS_QUERY_URL ? { dns: settings.DNS_QUERY_URL } : {}),
 		},
 	};
 }
