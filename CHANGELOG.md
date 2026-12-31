@@ -10,6 +10,21 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-31
+
+A person keeps to one account at the sign-in provider.
+
+### Security
+
+- **One provider account for each person.** If you sign in through an OpenID Connect provider, a
+  second provider account with the same address is refused, and the sign-in page says what to do.
+  Joining a password account for the first time works as before.
+  ([#187](https://github.com/gateweavehq/guard/pull/187))
+
+### Upgrade
+
+There is no migration, and no new variable, secret or binding. Going back to 0.16.1 loses nothing.
+
 ## [0.16.1] - 2026-12-31
 
 Guard no longer reports server errors for host names that somebody only guessed.
