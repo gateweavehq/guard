@@ -38,7 +38,7 @@ Breaking one breaks users' data or security, usually silently. Read the full tex
    audit-log actor is stored or logged.
 4. **Workspaces are private.** Check membership in every server function; others get "not found".
 5. **Server code never reaches the browser bundle.**
-6. **One Better Auth instance per isolate, built on first use.**
+6. **One Better Auth instance is kept per isolate, once its setup has finished.**
 7. **Admin rights are granted, never assumed** (`isAdminRole`).
 8. **A workspace keeps an owner**, enforced in the database too.
 9. **One account runs the deployment**, and sign-up follows its rules.
