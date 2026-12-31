@@ -154,6 +154,10 @@ export const finding = sqliteTable(
 		 * `raised_at` after this is waiting for the next alert.
 		 */
 		notifiedAt: integer("notified_at", { mode: "timestamp_ms" }),
+		/**
+		 * When it went into a call to the workspace's webhook (server/webhooks): null until then.
+		 */
+		hookedAt: integer("hooked_at", { mode: "timestamp_ms" }),
 		/** Null while the problem is open. */
 		resolvedAt: integer("resolved_at", { mode: "timestamp_ms" }),
 		/** Where the finding stands with the check that asks the site (`settings-check.ts`). */

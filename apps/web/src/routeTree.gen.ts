@@ -40,6 +40,7 @@ import { Route as ApiProtectionWorkspaceRouteImport } from './routes/api/protect
 import { Route as ApiTrackWorkspaceRouteImport } from './routes/api/track/$workspace'
 import { Route as ApiTrafficWorkspaceRouteImport } from './routes/api/traffic/$workspace'
 import { Route as ApiUnsubscribeTokenRouteImport } from './routes/api/unsubscribe/$token'
+import { Route as ApiWebhooksWorkspaceRouteImport } from './routes/api/webhooks/$workspace'
 import { Route as WorkspaceSettingsTrackConnectedRouteImport } from './routes/$workspace_.settings.track.connected'
 import { Route as ApiFindingsWorkspaceNewRouteImport } from './routes/api/findings/$workspace.new'
 
@@ -203,6 +204,11 @@ const ApiUnsubscribeTokenRoute = ApiUnsubscribeTokenRouteImport.update({
   path: '/api/unsubscribe/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWebhooksWorkspaceRoute = ApiWebhooksWorkspaceRouteImport.update({
+  id: '/api/webhooks/$workspace',
+  path: '/api/webhooks/$workspace',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WorkspaceSettingsTrackConnectedRoute =
   WorkspaceSettingsTrackConnectedRouteImport.update({
     id: '/$workspace_/settings/track/connected',
@@ -246,6 +252,7 @@ export interface FileRoutesByFullPath {
   '/api/track/$workspace': typeof ApiTrackWorkspaceRoute
   '/api/traffic/$workspace': typeof ApiTrafficWorkspaceRoute
   '/api/unsubscribe/$token': typeof ApiUnsubscribeTokenRoute
+  '/api/webhooks/$workspace': typeof ApiWebhooksWorkspaceRoute
   '/$workspace/settings/': typeof WorkspaceSettingsIndexRoute
   '/$workspace/settings/track/connected': typeof WorkspaceSettingsTrackConnectedRoute
   '/api/findings/$workspace/new': typeof ApiFindingsWorkspaceNewRoute
@@ -279,6 +286,7 @@ export interface FileRoutesByTo {
   '/api/track/$workspace': typeof ApiTrackWorkspaceRoute
   '/api/traffic/$workspace': typeof ApiTrafficWorkspaceRoute
   '/api/unsubscribe/$token': typeof ApiUnsubscribeTokenRoute
+  '/api/webhooks/$workspace': typeof ApiWebhooksWorkspaceRoute
   '/$workspace/settings': typeof WorkspaceSettingsIndexRoute
   '/$workspace/settings/track/connected': typeof WorkspaceSettingsTrackConnectedRoute
   '/api/findings/$workspace/new': typeof ApiFindingsWorkspaceNewRoute
@@ -315,6 +323,7 @@ export interface FileRoutesById {
   '/api/track/$workspace': typeof ApiTrackWorkspaceRoute
   '/api/traffic/$workspace': typeof ApiTrafficWorkspaceRoute
   '/api/unsubscribe/$token': typeof ApiUnsubscribeTokenRoute
+  '/api/webhooks/$workspace': typeof ApiWebhooksWorkspaceRoute
   '/$workspace/settings/': typeof WorkspaceSettingsIndexRoute
   '/$workspace_/settings/track/connected': typeof WorkspaceSettingsTrackConnectedRoute
   '/api/findings/$workspace/new': typeof ApiFindingsWorkspaceNewRoute
@@ -352,6 +361,7 @@ export interface FileRouteTypes {
     | '/api/track/$workspace'
     | '/api/traffic/$workspace'
     | '/api/unsubscribe/$token'
+    | '/api/webhooks/$workspace'
     | '/$workspace/settings/'
     | '/$workspace/settings/track/connected'
     | '/api/findings/$workspace/new'
@@ -385,6 +395,7 @@ export interface FileRouteTypes {
     | '/api/track/$workspace'
     | '/api/traffic/$workspace'
     | '/api/unsubscribe/$token'
+    | '/api/webhooks/$workspace'
     | '/$workspace/settings'
     | '/$workspace/settings/track/connected'
     | '/api/findings/$workspace/new'
@@ -420,6 +431,7 @@ export interface FileRouteTypes {
     | '/api/track/$workspace'
     | '/api/traffic/$workspace'
     | '/api/unsubscribe/$token'
+    | '/api/webhooks/$workspace'
     | '/$workspace/settings/'
     | '/$workspace_/settings/track/connected'
     | '/api/findings/$workspace/new'
@@ -444,6 +456,7 @@ export interface RootRouteChildren {
   ApiTrackWorkspaceRoute: typeof ApiTrackWorkspaceRoute
   ApiTrafficWorkspaceRoute: typeof ApiTrafficWorkspaceRoute
   ApiUnsubscribeTokenRoute: typeof ApiUnsubscribeTokenRoute
+  ApiWebhooksWorkspaceRoute: typeof ApiWebhooksWorkspaceRoute
   WorkspaceSettingsTrackConnectedRoute: typeof WorkspaceSettingsTrackConnectedRoute
 }
 
@@ -666,6 +679,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiUnsubscribeTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/webhooks/$workspace': {
+      id: '/api/webhooks/$workspace'
+      path: '/api/webhooks/$workspace'
+      fullPath: '/api/webhooks/$workspace'
+      preLoaderRoute: typeof ApiWebhooksWorkspaceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/$workspace_/settings/track/connected': {
       id: '/$workspace_/settings/track/connected'
       path: '/$workspace/settings/track/connected'
@@ -758,18 +778,9 @@ const rootRouteChildren: RootRouteChildren = {
   ApiTrackWorkspaceRoute: ApiTrackWorkspaceRoute,
   ApiTrafficWorkspaceRoute: ApiTrafficWorkspaceRoute,
   ApiUnsubscribeTokenRoute: ApiUnsubscribeTokenRoute,
+  ApiWebhooksWorkspaceRoute: ApiWebhooksWorkspaceRoute,
   WorkspaceSettingsTrackConnectedRoute: WorkspaceSettingsTrackConnectedRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

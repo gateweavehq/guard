@@ -3,8 +3,10 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Label } from "#/components/ui/label";
 import { Switch } from "#/components/ui/switch";
+import { WebhookSettings } from "#/components/webhook-settings";
 import { useWorkspace } from "#/components/workspace/context";
 import { changeNotifications, getNotifications, type NotificationsView } from "#/lib/notifications";
+import { getWebhook } from "#/lib/webhooks";
 
 /** Everything this screen says, in one place, so it can be translated without hunting for it. */
 const TEXT = {
@@ -28,15 +30,18 @@ const TEXT = {
 export const Route = createFileRoute("/$workspace/settings/notifications")({
 	head: () => ({ meta: [{ title: `${TEXT.title} · Gateweave Guard` }] }),
 	loader: async ({ params }) => {
-		const view = await getNotifications({ data: params.workspace });
+		const [view, webhook] = await Promise.all([
+			getNotifications({ data: params.workspace }),
+			getWebhook({ data: params.workspace }),
+		]);
 		if (!view) throw notFound();
-		return view;
+		return { view, webhook };
 	},
 	component: NotificationsPage,
 });
 
 function NotificationsPage() {
-	const view = Route.useLoaderData();
+	const { view, webhook } = Route.useLoaderData();
 	const { name } = useWorkspace();
 
 	return (
@@ -64,6 +69,7 @@ function NotificationsPage() {
 				/>
 			</div>
 			<WhereItGoes view={view} />
+			{webhook && <WebhookSettings view={webhook} />}
 		</section>
 	);
 }
