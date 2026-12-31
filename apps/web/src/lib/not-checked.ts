@@ -1,0 +1,27 @@
+/** How the last scan of a connection went, as its row stores it. */
+export interface ScanState {
+	lastScanOutcome: string | null;
+	trafficOutcome: string | null;
+	tokensOutcome: string | null;
+	dnssecOutcome: string | null;
+	lockfilesOutcome: string | null;
+}
+
+/**
+ * What the last scan of a connection left unchecked, in words; empty when it read all of it. "No
+ * open findings" says nothing about these parts.
+ */
+export function notChecked(state: ScanState): string[] {
+	if (state.lastScanOutcome === null) return ["not scanned yet"];
+	if (state.lastScanOutcome !== "ok") return ["the last scan did not work"];
+	return (
+		[
+			["dependencies", state.lockfilesOutcome],
+			["traffic", state.trafficOutcome],
+			["API tokens", state.tokensOutcome],
+			["DNSSEC", state.dnssecOutcome],
+		] as const
+	)
+		.filter(([, outcome]) => outcome !== null && outcome !== "ok")
+		.map(([part]) => part);
+}

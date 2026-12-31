@@ -34,6 +34,8 @@ within 10 seconds, and do the work afterwards.
 One call names at most 100 findings; more follow in the next. A test has `"type": "webhook.test"` and
 no findings. `url` is left out when the server has no `BETTER_AUTH_URL`.
 
+What the first scan of a new connection finds was already there, so it is not sent as new.
+
 A call that does not get a 2xx answer is tried again after 1, 2, 4 and 8 hours and once more a day
 after the first try, with the same `webhook-id` and body. Then Guard gives up and the page says so.
 The same call can arrive twice, so keep the ids you have handled.

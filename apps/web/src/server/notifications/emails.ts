@@ -251,17 +251,43 @@ export function alertEmail({
 	});
 }
 
+/** A connection whose last scan left something out. */
+export interface Unchecked {
+	connection: string;
+	parts: readonly string[];
+}
+
+function uncheckedSection(
+	unchecked: readonly Unchecked[],
+	connections: string | undefined,
+): Section {
+	const lines: Section["lines"] = unchecked
+		.slice(0, ALERT_LISTED)
+		.map(({ connection, parts }) => `${clip(connection, 80)}: ${parts.join(", ")}`);
+	const more = unchecked.length - lines.length;
+	if (more > 0) lines.push(`And ${more} more.`);
+	if (connections) {
+		lines.push({
+			text: "The connections page says why.",
+			link: { label: "Open Connections", url: connections },
+		});
+	}
+	return { title: "Not checked", lines };
+}
+
 /** The Monday summary of one workspace. */
 export function digestEmail({
 	workspace,
 	numbers,
 	newest,
+	unchecked = [],
 	links,
 }: {
 	workspace: string;
 	numbers: DigestNumbers;
 	/** A few of the week's new findings, most severe first. */
 	newest: readonly Told[];
+	unchecked?: readonly Unchecked[];
 	links: Links;
 }): Message {
 	const name = clip(workspace, 60);
@@ -269,12 +295,15 @@ export function digestEmail({
 		.map((severity) => [severity, numbers.open[severity] ?? 0] as const)
 		.filter(([, count]) => count > 0);
 	const totalOpen = open.reduce((sum, [, count]) => sum + count, 0);
+	const nothing =
+		unchecked.length > 0 ? "Nothing is open in what was checked." : "Nothing is open.";
 	const sections: Section[] = [
+		...(unchecked.length > 0 ? [uncheckedSection(unchecked, links.connections)] : []),
 		{
 			title: "Open now",
 			lines:
 				totalOpen === 0
-					? ["Nothing is open."]
+					? [nothing]
 					: open.map(([severity, count]) => `${nameOf(severity)}: ${count}`),
 		},
 		{
@@ -299,7 +328,9 @@ export function digestEmail({
 		heading: "Your week in Guard",
 		body: [
 			totalOpen === 0
-				? `Nothing is open in ${name}.`
+				? unchecked.length > 0
+					? `No finding is open in ${name}, but not everything was checked.`
+					: `Nothing is open in ${name}.`
 				: `${plural(totalOpen, "finding")} ${totalOpen === 1 ? "is" : "are"} open in ${name}.`,
 		],
 		sections,

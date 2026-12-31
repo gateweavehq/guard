@@ -36,6 +36,7 @@ import {
 	STATUSES,
 } from "#/lib/connections";
 import { FINDINGS_SEEN_EVENT, isNewSince } from "#/lib/new-findings";
+import { notChecked } from "#/lib/not-checked";
 import { formatNumber } from "#/lib/numbers";
 import { requiredText } from "#/lib/server-input";
 import { safeTrackHref, type TrackStatusView } from "#/lib/track";
@@ -53,6 +54,10 @@ const TEXT = {
 	missingHint: "Check the address, or go back to your workspace.",
 	noOpen: "No open findings.",
 	noOpenHint: "Everything Guard reads from your connections is in order.",
+	notChecked: (count: number) =>
+		count === 1
+			? "1 connection was not fully checked."
+			: `${formatNumber(count)} connections were not fully checked.`,
 	noMatch: "No findings match.",
 	noMatchHint: "Try other words or filters.",
 	filters: "Filters",
@@ -134,8 +139,8 @@ const TEXT = {
 };
 
 // The last sighting of a finding can be older than a scan that found nothing.
-// Only send the time to the page, without the connection details or token hints.
-const getLastScan = createServerFn({ method: "GET" })
+// Only send the time and a count to the page, without the connection details or token hints.
+const getScanState = createServerFn({ method: "GET" })
 	.validator(requiredText)
 	.handler(async ({ data: slug }) => {
 		const { currentMember } = await import("#/server/access");
@@ -143,14 +148,25 @@ const getLastScan = createServerFn({ method: "GET" })
 		if (!member) return null;
 		const { db } = await import("#/server/auth");
 		const { schema } = await import("#/server/db");
-		const { eq, max } = await import("drizzle-orm");
+		const { eq } = await import("drizzle-orm");
 		const { connection } = schema;
-		const row = await db
-			.select({ latest: max(connection.lastScanAt) })
+		const rows = await db
+			.select({
+				lastScanAt: connection.lastScanAt,
+				lastScanOutcome: connection.lastScanOutcome,
+				trafficOutcome: connection.trafficOutcome,
+				tokensOutcome: connection.tokensOutcome,
+				dnssecOutcome: connection.dnssecOutcome,
+				lockfilesOutcome: connection.lockfilesOutcome,
+			})
 			.from(connection)
 			.where(eq(connection.organizationId, member.membership.workspaceId))
-			.get();
-		return row?.latest?.getTime() ?? null;
+			.all();
+		const times = rows.flatMap((row) => row.lastScanAt?.getTime() ?? []);
+		return {
+			lastScanAt: times.length > 0 ? Math.max(...times) : null,
+			notChecked: rows.filter((row) => notChecked(row).length > 0).length,
+		};
 	});
 
 export const Route = createFileRoute("/$workspace/findings")({
@@ -158,12 +174,12 @@ export const Route = createFileRoute("/$workspace/findings")({
 	validateSearch: FindingFilters,
 	loaderDeps: ({ search }) => ({ filters: search }),
 	loader: async ({ params, deps }) => {
-		const [page, lastScanAt] = await Promise.all([
+		const [page, scans] = await Promise.all([
 			getFindings({ data: { slug: params.workspace, filters: deps.filters } }),
-			getLastScan({ data: params.workspace }),
+			getScanState({ data: params.workspace }),
 		]);
-		if (!page) throw notFound();
-		return { ...page, lastScanAt };
+		if (!page || !scans) throw notFound();
+		return { ...page, ...scans };
 	},
 	component: FindingsPage,
 	notFoundComponent: () => <Notice title={TEXT.missing}>{TEXT.missingHint}</Notice>,
@@ -399,8 +415,23 @@ function FindingsPage() {
 				)}
 			</div>
 			{page.groups.length === 0 ? (
-				<Notice title={status === "open" && !filtered ? TEXT.noOpen : TEXT.noMatch}>
-					{status === "open" && !filtered ? TEXT.noOpenHint : TEXT.noMatchHint}
+				<Notice
+					title={status === "open" && !filtered ? TEXT.noOpen : TEXT.noMatch}
+					action={
+						status === "open" && !filtered && page.notChecked > 0 ? (
+							<Button asChild variant="outline">
+								<Link to="/$workspace/connections" params={{ workspace: slug }}>
+									{TEXT.toConnections}
+								</Link>
+							</Button>
+						) : undefined
+					}
+				>
+					{status !== "open" || filtered
+						? TEXT.noMatchHint
+						: page.notChecked > 0
+							? TEXT.notChecked(page.notChecked)
+							: TEXT.noOpenHint}
 				</Notice>
 			) : (
 				<>

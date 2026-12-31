@@ -663,14 +663,14 @@ async function apply(
 	};
 	const upsert = db.$client.prepare(
 		`INSERT INTO finding (id, organization_id, connection_id, fingerprint, source, severity, kind,
-			subject, title, url, fixed_version, remediation, remediation_key, first_seen_at, last_seen_at, raised_at, notified_at,
+			subject, title, url, fixed_version, remediation, remediation_key, first_seen_at, last_seen_at, raised_at, notified_at, hooked_at,
 			dismissed_at, dismissed_by, dismiss_reason,
 			track_state, track_issue_key, track_issue_url, track_filed_at, track_filed_by, fix_requested_at, source_key,
 			resolved_at, site_state, site_note, site_checked_at)
 		SELECT json_extract(value, '$.id'), ?1, ?2, json_extract(value, '$.fingerprint'),
 			json_extract(value, '$.source'), json_extract(value, '$.severity'), json_extract(value, '$.kind'),
 			json_extract(value, '$.subject'), json_extract(value, '$.title'), json_extract(value, '$.url'),
-			json_extract(value, '$.fixedVersion'), json_extract(value, '$.remediation'), json_extract(value, '$.remediationKey'), ?3, ?3, json_extract(value, '$.raisedAt'), coalesce(json_extract(value, '$.notifiedAt'), ?5),
+			json_extract(value, '$.fixedVersion'), json_extract(value, '$.remediation'), json_extract(value, '$.remediationKey'), ?3, ?3, json_extract(value, '$.raisedAt'), coalesce(json_extract(value, '$.notifiedAt'), ?5), ?5,
 			json_extract(value, '$.dismissedAt'), json_extract(value, '$.dismissedBy'), json_extract(value, '$.dismissReason'),
 			json_extract(value, '$.trackState'), json_extract(value, '$.trackIssueKey'), json_extract(value, '$.trackIssueUrl'),
 			json_extract(value, '$.trackFiledAt'), json_extract(value, '$.trackFiledBy'), json_extract(value, '$.fixRequestedAt'),
@@ -681,7 +681,15 @@ async function apply(
 			severity = excluded.severity, kind = excluded.kind, subject = excluded.subject,
 			title = excluded.title, url = excluded.url, fixed_version = excluded.fixed_version,
 			remediation = excluded.remediation, remediation_key = excluded.remediation_key,
-			last_seen_at = excluded.last_seen_at, raised_at = excluded.raised_at, resolved_at = excluded.resolved_at,
+			last_seen_at = excluded.last_seen_at, resolved_at = excluded.resolved_at,
+			-- A finding nobody was told of, that only now turns serious, is news from now on. What the
+			-- first scan found counts as told at first sight, so it has not been told either.
+			raised_at = CASE WHEN finding.resolved_at IS NULL AND excluded.resolved_at IS NULL
+				AND finding.dismissed_at IS NULL
+				AND finding.severity NOT IN ('critical', 'high') AND excluded.severity IN ('critical', 'high')
+				AND (finding.notified_at IS NULL OR finding.notified_at = finding.first_seen_at)
+				AND (finding.hooked_at IS NULL OR finding.hooked_at = finding.first_seen_at)
+				THEN excluded.last_seen_at ELSE excluded.raised_at END,
 			site_state = excluded.site_state, site_note = excluded.site_note,
 			site_checked_at = excluded.site_checked_at
 		WHERE finding.connection_id = excluded.connection_id`,
