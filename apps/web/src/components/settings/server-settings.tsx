@@ -6,6 +6,7 @@ import { Checkbox } from "#/components/ui/checkbox";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { authClient } from "#/lib/auth-client";
+import { formText } from "#/lib/form";
 import { formatNumber } from "#/lib/numbers";
 import { MAX_NOTE_LENGTH } from "#/lib/sign-up-allow";
 
@@ -102,9 +103,15 @@ export function ServerSettings({ provider }: { provider: string | null }) {
 
 	const load = useCallback(async (q: string, offset: number) => {
 		const mine = ++asked.current;
-		const result = await authClient.$fetch<Settings>("/deployment/get", {
-			query: { ...(q && { q }), ...(offset && { offset }) },
-		});
+		let result: Awaited<ReturnType<typeof authClient.$fetch<Settings>>>;
+		try {
+			result = await authClient.$fetch<Settings>("/deployment/get", {
+				query: { ...(q && { q }), ...(offset && { offset }) },
+			});
+		} catch {
+			if (mine === asked.current) setError(TEXT.somethingWrong);
+			return;
+		}
 		if (mine !== asked.current) return;
 		if (result.error) {
 			setError(failure(result.error));
@@ -119,7 +126,7 @@ export function ServerSettings({ provider }: { provider: string | null }) {
 	}, []);
 
 	useEffect(() => {
-		const wait = setTimeout(() => load(search.trim().toLowerCase(), 0), search ? 250 : 0);
+		const wait = setTimeout(() => void load(search.trim().toLowerCase(), 0), search ? 250 : 0);
 		return () => clearTimeout(wait);
 	}, [load, search]);
 
@@ -289,13 +296,13 @@ function AllowList({
 		event.preventDefault();
 		const form = event.currentTarget;
 		const data = new FormData(form);
-		const entry = String(data.get("entry")).trim();
+		const entry = formText(data, "entry").trim();
 		setError(null);
 		setAdded(null);
 		setPending(true);
 		const failed = await send("/deployment/allow/add", {
 			entry,
-			note: String(data.get("note")),
+			note: formText(data, "note"),
 		});
 		setPending(false);
 		if (failed) {

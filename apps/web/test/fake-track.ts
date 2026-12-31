@@ -143,7 +143,7 @@ export function startFakeTrack() {
 					workspace: slug,
 					team: team.key,
 					title: String(args.title),
-					description: String(args.description ?? ""),
+					description: typeof args.description === "string" ? args.description : "",
 					priority: typeof args.priority === "string" ? args.priority : undefined,
 					labels: Array.isArray(args.labels) ? args.labels.map(String) : [],
 				};

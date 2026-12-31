@@ -258,7 +258,7 @@ describe("the finding webhook", () => {
 		await t.find([insight("g", "exposed_rdp_server", "g.example.com", "critical")]);
 		await t.run(50);
 		expect(t.calls).toHaveLength(0);
-		const left = await t.world.guard.db.prepare("SELECT COUNT(*) AS n FROM webhook_delivery");
+		const left = t.world.guard.db.prepare("SELECT COUNT(*) AS n FROM webhook_delivery");
 		expect(await left.first("n")).toBe(0);
 		expect((await t.change({ action: "test" })).status).toBe(409);
 	});
@@ -294,7 +294,7 @@ describe("the webhook's secret after SECRETS_KEY changed", () => {
 			await world.guard.runScheduled();
 			const current = await sealerFor({ SECRETS_KEY: world.key }, world.workspaceId);
 			if (!isSealer(current)) throw new Error("no sealer");
-			const row = await world.guard.db.prepare("SELECT secret_sealed FROM finding_webhook");
+			const row = world.guard.db.prepare("SELECT secret_sealed FROM finding_webhook");
 			const now = (await row.first<{ secret_sealed: string }>())?.secret_sealed ?? "";
 			expect(await current.open(`webhook:${world.workspaceId}`, now)).toBe("whsec_c2VjcmV0");
 			expect(now.startsWith(`v2.${current.keyId}.`)).toBe(true);

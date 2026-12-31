@@ -6,6 +6,7 @@ import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { authClient } from "#/lib/auth-client";
+import { formText } from "#/lib/form";
 import { getAccount } from "#/lib/session";
 import { useDocumentTitle } from "#/lib/title";
 
@@ -178,15 +179,15 @@ function ChangePassword({ email, hasPassword }: { email: string; hasPassword: bo
 	async function onSubmit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		const form = new FormData(event.currentTarget);
-		const newPassword = String(form.get("new-password"));
+		const newPassword = formText(form, "new-password");
 		setError(null);
-		if (newPassword !== String(form.get("new-password-again"))) {
+		if (newPassword !== formText(form, "new-password-again")) {
 			setError("The new passwords do not match.");
 			return;
 		}
 		setPending(true);
 		const result = await authClient.changePassword({
-			currentPassword: String(form.get("current-password")),
+			currentPassword: formText(form, "current-password"),
 			newPassword,
 			revokeOtherSessions: true,
 		});
@@ -364,14 +365,14 @@ function DeleteAccount({
 		event.preventDefault();
 		const form = new FormData(event.currentTarget);
 		setError(null);
-		if (!hasPassword && String(form.get("address")).trim().toLowerCase() !== email.toLowerCase()) {
+		if (!hasPassword && formText(form, "address").trim().toLowerCase() !== email.toLowerCase()) {
 			setError("That is not the address of this account.");
 			return;
 		}
 		setPending(true);
 		const result = await authClient.$fetch("/account/delete", {
 			method: "POST",
-			body: hasPassword ? { password: String(form.get("password")) } : {},
+			body: hasPassword ? { password: formText(form, "password") } : {},
 		});
 		if (result.error) {
 			setPending(false);

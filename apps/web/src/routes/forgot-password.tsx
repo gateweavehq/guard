@@ -6,6 +6,7 @@ import { LiveButton } from "#/components/live-button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { authClient } from "#/lib/auth-client";
+import { formText } from "#/lib/form";
 import { optionalOrDropped } from "#/lib/search-schema";
 import { getAuthOptions } from "#/lib/session";
 
@@ -25,7 +26,7 @@ function ForgotPasswordPage() {
 
 	async function onSubmit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		const email = String(new FormData(event.currentTarget).get("email")).trim();
+		const email = formText(new FormData(event.currentTarget), "email").trim();
 		setPending(true);
 		setError(null);
 		const result = await authClient.requestPasswordReset({ email, redirectTo: "/reset-password" });

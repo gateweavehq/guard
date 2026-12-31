@@ -94,7 +94,9 @@ function renderTable(tools: Listed[]): string {
 /** Pads every column to its widest cell, as Biome formats a Markdown table. */
 function aligned(rows: string[][]): string {
 	const [head = [], ...body] = rows;
-	const widths = head.map((_, col) => Math.max(...rows.map((row) => [...(row[col] ?? "")].length)));
+	const widths = head.map((_, col) =>
+		Math.max(...rows.map((row) => Array.from(row[col] ?? "").length)),
+	);
 	const line = (cells: string[]) =>
 		`| ${cells.map((text, col) => text.padEnd(widths[col] ?? 0)).join(" | ")} |`;
 	return [line(head), line(widths.map((width) => "-".repeat(width))), ...body.map(line)].join("\n");

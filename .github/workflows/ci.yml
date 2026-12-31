@@ -63,6 +63,8 @@ jobs:
         run: bun run audit:dependencies
       - name: Lint and format
         run: bun run check
+      - name: Promise correctness
+        run: bun run lint
       - name: Typecheck
         if: needs.changes.outputs.code != 'false'
         run: bun run typecheck

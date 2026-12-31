@@ -7,6 +7,7 @@ import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { authClient } from "#/lib/auth-client";
+import { formText } from "#/lib/form";
 import { resetOutcomeForLink, selectResetToken } from "#/lib/reset-password-link";
 import { optionalOrDropped } from "#/lib/search-schema";
 import { getLegalLinks } from "#/lib/session";
@@ -60,8 +61,8 @@ function ResetPasswordPage() {
 	async function onSubmit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		const form = new FormData(event.currentTarget);
-		const password = String(form.get("password"));
-		if (password !== String(form.get("confirm"))) {
+		const password = formText(form, "password");
+		if (password !== formText(form, "confirm")) {
 			setError("The passwords do not match");
 			return;
 		}
