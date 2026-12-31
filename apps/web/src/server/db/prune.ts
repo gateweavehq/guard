@@ -1,4 +1,5 @@
 import { type Column, inArray, lt } from "drizzle-orm";
+import { CHANGES_KEPT_MS } from "../connections/changes";
 import type { Database } from "./index";
 import { schema } from "./index";
 
@@ -67,5 +68,21 @@ export async function pruneExpired(db: Database): Promise<void> {
 	await db.$client
 		.prepare("DELETE FROM notification_log WHERE sent_at < ?1")
 		.bind(now.getTime() - 90 * 24 * 60 * 60 * 1000)
+		.run();
+	// Account changes and their counts, 90 days ("Changes" in docs/architecture.md). Here rather
+	// than in a scan, so that they go even when a connection is no longer read.
+	const changesFrom = now.getTime() - CHANGES_KEPT_MS;
+	for (;;) {
+		const { meta } = await db.$client
+			.prepare(
+				"DELETE FROM account_change WHERE id IN (SELECT id FROM account_change WHERE happened_at < ?1 LIMIT ?2)",
+			)
+			.bind(changesFrom, BATCH)
+			.run();
+		if (meta.changes < BATCH) break;
+	}
+	await db.$client
+		.prepare("DELETE FROM account_change_count WHERE day < ?1")
+		.bind(new Date(changesFrom).toISOString().slice(0, 10))
 		.run();
 }

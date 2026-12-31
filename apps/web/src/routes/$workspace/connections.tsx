@@ -1,6 +1,7 @@
 import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { toast } from "sonner";
+import { AccountChanges } from "#/components/account-changes";
 import { LiveButton } from "#/components/live-button";
 import { RelativeTime } from "#/components/time";
 import { Button } from "#/components/ui/button";
@@ -140,7 +141,7 @@ const TEXT = {
 		steps:
 			"Create an account API token with three permissions, all read: Account › Security Center Insights › Read for this account, and, for all zones of this account, Zone › Security Center Insights › Read and Zone › Analytics › Read. Without the second, Cloudflare gives only the account's own insights, and none about its domains; without the third, Guard cannot count what the WAF and bots did. Guard asks for nothing more and only reads.",
 		optional:
-			"Three more read permissions are optional, for the Protection page, all for all zones: Zone › WAF › Read (custom, managed and rate limiting rules), Zone › Bot Management › Read (Bot Fight Mode) and Zone › Zone Settings › Read (Under Attack mode). Without them Protection says which one is missing. One more is optional, for the account: Account › Account API Tokens › Read, so Guard can say when one of its API tokens never expires or is no longer used. And one on all zones: Zone › DNS › Read, so Guard can say when a zone's DNSSEC is off or half set up.",
+			"Three more read permissions are optional, for the Protection page, all for all zones: Zone › WAF › Read (custom, managed and rate limiting rules), Zone › Bot Management › Read (Bot Fight Mode) and Zone › Zone Settings › Read (Under Attack mode). Without them Protection says which one is missing. One more is optional, for the account: Account › Account API Tokens › Read, so Guard can say when one of its API tokens never expires or is no longer used. And one on all zones: Zone › DNS › Read, so Guard can say when a zone's DNSSEC is off or half set up. And one more for the account: Account › Audit Logs › Read, so Guard can show what changed in it.",
 		tokenPage: "Create an account API token",
 		profilePage: "or a user API token",
 		accountId: "Account id",
@@ -378,6 +379,7 @@ function ConnectionRow({
 					</Link>
 				</p>
 			</div>
+			{connection.accountChanges && <AccountChanges view={connection.accountChanges} />}
 			{replacing && canManage && (
 				<TokenForm
 					heading={TEXT.replaceHeading(connection.name)}

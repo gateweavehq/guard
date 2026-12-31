@@ -20,6 +20,7 @@ import { sealerForWrite } from "../primary-key";
 import { allowConnect, allowScanNow } from "../rate-limit";
 import { isSealer, sealerFor } from "../secrets";
 import { supersedeApprovals } from "../track/source-settings";
+import { changesOf } from "./changes";
 import { checkCloudflare, checkGithub } from "./check";
 import {
 	type CredentialImpactSettings,
@@ -105,6 +106,7 @@ async function viewsOf(workspaceId: string, only?: string): Promise<ConnectionVi
 		)
 		.orderBy(connection.addedAt, connection.id)
 		.all();
+	const changes = await changesOf(db, workspaceId);
 	return rows.map(({ githubRepositoryId, impactEnabled, ...row }) => {
 		const eligible =
 			pilot &&
@@ -116,6 +118,7 @@ async function viewsOf(workspaceId: string, only?: string): Promise<ConnectionVi
 			addedAt: row.addedAt.getTime(),
 			lastScanAt: row.lastScanAt?.getTime() ?? null,
 			nextScanAt: row.nextScanAt.getTime(),
+			...(row.kind === "cloudflare" && { accountChanges: changes.get(row.id) }),
 			...(eligible && { credentialImpact: impactEnabled ? ("on" as const) : ("off" as const) }),
 		};
 	});

@@ -111,6 +111,10 @@ interface FakeAccount {
 	 * them (403), as a token without the optional permission may not.
 	 */
 	apiTokens: Record<string, unknown>[] | null;
+	/** The audit log's entries; absent, the token lacks Audit Logs › Read. */
+	auditLog?: Record<string, unknown>[];
+	/** Every query of the audit log that was made. */
+	auditQueries?: URLSearchParams[];
 	/** An HTTP status to answer the token list with instead, such as 503. */
 	apiTokensStatus?: number;
 	/** When set, every page of the token list answers with this page, as a list that repeats. */
@@ -462,6 +466,8 @@ export function startUpstreams() {
 		}
 		const tokensPath = /^\/client\/v4\/accounts\/([0-9a-f]{32})\/tokens$/.exec(path);
 		if (tokensPath?.[1]) return apiTokens(request, accounts.get(tokensPath[1]));
+		const auditPath = /^\/client\/v4\/accounts\/([0-9a-f]{32})\/logs\/audit$/.exec(path);
+		if (auditPath?.[1]) return auditLog(request, accounts.get(auditPath[1]));
 		const scansPath =
 			/^\/client\/v4\/accounts\/([0-9a-f]{32})\/security-center\/insights\/scans$/.exec(path);
 		if (scansPath?.[1]) return insightScans(request, accounts.get(scansPath[1]));
@@ -516,6 +522,32 @@ export function startUpstreams() {
 	}
 
 	/** Cloudflare's on-demand scans: start one (POST), or list them with the quota (GET). */
+	/** Answers as the audit log does, with the cursor a position in what matches. */
+	function auditLog(request: Request, account: FakeAccount | undefined): Response {
+		if (!account || request.headers.get("authorization") !== `Bearer ${account.token}`) {
+			return Response.json({ success: false }, { status: 403 });
+		}
+		if (!account.auditLog) return Response.json({ success: false }, { status: 403 });
+		const query = new URL(request.url).searchParams;
+		account.auditQueries = [...(account.auditQueries ?? []), query];
+		const time = (entry: Record<string, unknown>) =>
+			Date.parse((entry.action as { time: string }).time);
+		const matching = account.auditLog
+			.filter(
+				(entry) =>
+					time(entry) >= Date.parse(query.get("since") ?? "") &&
+					time(entry) <= Date.parse(query.get("before") ?? ""),
+			)
+			.sort((a, b) => time(a) - time(b));
+		const from = Number(query.get("cursor") ?? "0");
+		const limit = Number(query.get("limit"));
+		return Response.json({
+			success: true,
+			result: matching.slice(from, from + limit),
+			result_info: from + limit < matching.length ? { cursor: String(from + limit) } : {},
+		});
+	}
+
 	function insightScans(request: Request, account: FakeAccount | undefined): Response {
 		const refuse = (status: number) =>
 			Response.json(

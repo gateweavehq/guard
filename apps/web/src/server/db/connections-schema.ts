@@ -88,6 +88,17 @@ export const connection = sqliteTable(
 		 */
 		tokensOutcome: text("tokens_outcome"),
 		/**
+		 * How the last read of the account's audit log went, for a Cloudflare connection: `ok`, or a
+		 * failure kind; `forbidden` means Audit Logs › Read is missing. Null until a scan has tried.
+		 */
+		changesOutcome: text("changes_outcome"),
+		/** There was more in the log than one scan reads. */
+		changesBehind: integer("changes_behind").notNull().default(0),
+		/** The time of the newest entry read, where the next read goes on from. */
+		changesReadUntil: integer("changes_read_until"),
+		/** The ids of the entries at that time, as a JSON list, so that none is counted twice. */
+		changesReadIds: text("changes_read_ids"),
+		/**
 		 * How the last read of its zones' DNSSEC went, for a Cloudflare connection: `ok`, or the failure
 		 * kind of the first zone that could not be read; `forbidden` means Zone › DNS › Read is
 		 * missing. Null until a scan, and when Traffic could not list the zones.
@@ -621,5 +632,60 @@ export const trackConnect = sqliteTable(
 	(t) => [
 		index("track_connect_connection").on(t.connectionId),
 		index("track_connect_expiry").on(t.expiresAt),
+	],
+);
+
+/**
+ * The changes to a connected account that are worth a look, one row each, kept 90 days. Ids and
+ * kinds only: who made a change, and what was sent, are never read into this table.
+ */
+export const accountChange = sqliteTable(
+	"account_change",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organization.id, { onDelete: "cascade" }),
+		connectionId: text("connection_id")
+			.notNull()
+			.references(() => connection.id, { onDelete: "cascade" }),
+		/** The audit log entry's own id. */
+		entryId: text("entry_id").notNull(),
+		kind: text("kind").notNull(),
+		action: text("action", { enum: ["create", "update", "delete"] }).notNull(),
+		product: text("product").notNull(),
+		resourceType: text("resource_type").notNull(),
+		resourceId: text("resource_id"),
+		zoneId: text("zone_id"),
+		actorType: text("actor_type"),
+		actorContext: text("actor_context"),
+		tokenId: text("token_id"),
+		happenedAt: integer("happened_at").notNull(),
+	},
+	(table) => [
+		uniqueIndex("account_change_entry_idx").on(table.connectionId, table.entryId),
+		index("account_change_time_idx").on(table.connectionId, table.happenedAt),
+		index("account_change_age_idx").on(table.happenedAt),
+	],
+);
+
+/** How many changes each product had on each UTC day, listed or not; kept 90 days. */
+export const accountChangeCount = sqliteTable(
+	"account_change_count",
+	{
+		connectionId: text("connection_id")
+			.notNull()
+			.references(() => connection.id, { onDelete: "cascade" }),
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organization.id, { onDelete: "cascade" }),
+		product: text("product").notNull(),
+		/** `YYYY-MM-DD`, UTC. */
+		day: text("day").notNull(),
+		count: integer("count").notNull(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.connectionId, table.product, table.day] }),
+		index("account_change_count_day_idx").on(table.day),
 	],
 );

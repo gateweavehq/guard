@@ -14,6 +14,7 @@ import { isSealer, sealerFor } from "../secrets";
 import type { SecretsKeySettings } from "../secrets-key";
 import { reportAfterChange } from "../track/report";
 import { readConnectionTokens, type TokensRead } from "./account-tokens";
+import { type ChangesRead, readConnectionChanges } from "./changes";
 import { CLOUDFLARE_SCAN_WAIT, cloudflareScanFirst } from "./cloudflare-scan";
 import { type DnssecRead, readConnectionDnssec } from "./dnssec";
 import {
@@ -156,6 +157,8 @@ interface Seen {
 	lockfilesOutcome?: LockfilesOutcome;
 	/** Every lockfile in the repository, for a GitHub connection. */
 	lockfiles?: string[];
+	/** What changed in a Cloudflare account, to be stored; null when it was not tried. */
+	changes?: ChangesRead | null;
 }
 
 /** Reads what the connection can see, and returns what is wrong there now. */
@@ -204,7 +207,15 @@ async function read(
 			traffic.zones,
 			now,
 		);
+		// What changed in the account, with another optional permission. Never fails the rest.
+		let changes: ChangesRead | null = null;
+		try {
+			changes = await readConnectionChanges(deps.db, connection, token, options, now);
+		} catch (error) {
+			console.error(`scan: changes ${error instanceof Error ? error.name : "failure"}`);
+		}
 		return {
+			changes,
 			findings: [...findings, ...tokens.findings, ...dnssec.findings],
 			unjudged: [],
 			partial: false,
@@ -354,7 +365,7 @@ async function scanConnection(
 		const result = await apply(
 			db,
 			connection,
-			await withProtection(db, await withTraffic(db, connection, seen)),
+			await withChanges(db, await withProtection(db, await withTraffic(db, connection, seen))),
 			now,
 		);
 		return { state: "recorded", result: { ...result, ...(cloudflareScan && { cloudflareScan }) } };
@@ -547,6 +558,23 @@ async function withSiteCheck(
 	return { ...seen, findings };
 }
 
+/**
+ * Stores what changed in the account, in a batch of its own: if it cannot be written, nothing of it
+ * is, and the next scan reads the same entries again.
+ */
+async function withChanges(db: Database, seen: Seen): Promise<Seen> {
+	if (!seen.changes) return seen;
+	try {
+		await db.$client.batch(seen.changes.statements);
+	} catch (error) {
+		console.error(
+			`scan: could not store changes ${error instanceof Error ? error.name : "failure"}`,
+		);
+		return { ...seen, changes: null };
+	}
+	return seen;
+}
+
 async function apply(
 	db: Database,
 	connection: Claimed,
@@ -707,7 +735,9 @@ async function apply(
 				nextScanAfter(
 					"ok",
 					finished,
-					(seen.traffic?.retry ?? false) || (seen.protection?.retry ?? false),
+					(seen.traffic?.retry ?? false) ||
+						(seen.protection?.retry ?? false) ||
+						(seen.changes?.behind ?? false),
 				),
 				seen.traffic?.outcome ?? null,
 				seen.tokensOutcome ?? null,
