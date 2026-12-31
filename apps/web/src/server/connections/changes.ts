@@ -180,9 +180,16 @@ export async function readConnectionChanges(
 			db.$client
 				.prepare(
 					`UPDATE connection SET changes_outcome = 'ok', changes_behind = ?1,
-						changes_read_until = ?2, changes_read_ids = ?3 WHERE id = ?4`,
+						changes_read_until = ?2, changes_read_ids = ?3,
+						changes_alert_after = COALESCE(changes_alert_after, ?5) WHERE id = ?4`,
 				)
-				.bind(read.behind ? 1 : 0, newest, JSON.stringify([...new Set(newestIds)]), connection.id),
+				.bind(
+					read.behind ? 1 : 0,
+					newest,
+					JSON.stringify([...new Set(newestIds)]),
+					connection.id,
+					now,
+				),
 		],
 	};
 }

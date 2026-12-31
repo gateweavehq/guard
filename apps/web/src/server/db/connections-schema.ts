@@ -94,6 +94,8 @@ export const connection = sqliteTable(
 		changesOutcome: text("changes_outcome"),
 		/** There was more in the log than one scan reads. */
 		changesBehind: integer("changes_behind").notNull().default(0),
+		/** Changes before the account's first read are history: only later ones are emailed. */
+		changesAlertAfter: integer("changes_alert_after"),
 		/** The time of the newest entry read, where the next read goes on from. */
 		changesReadUntil: integer("changes_read_until"),
 		/** The ids of the entries at that time, as a JSON list, so that none is counted twice. */
@@ -661,6 +663,8 @@ export const accountChange = sqliteTable(
 		actorContext: text("actor_context"),
 		tokenId: text("token_id"),
 		happenedAt: integer("happened_at").notNull(),
+		/** When the alert email took this change, so that it is told once. */
+		notifiedAt: integer("notified_at"),
 	},
 	(table) => [
 		uniqueIndex("account_change_entry_idx").on(table.connectionId, table.entryId),

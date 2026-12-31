@@ -59,7 +59,7 @@ export default class Outbox extends WorkerEntrypoint {
 	async send(message) {
 		const messageId = "<" + crypto.randomUUID() + "@outbox.test>";
 		sent.push({ ...message, messageId });
-		if (this.env.AMBIGUOUS_EMAIL === message.to && message.subject.includes("credential")) throw new Error("Synthetic reply lost after acceptance");
+		if (this.env.AMBIGUOUS_EMAIL === message.to && /credential|account change/.test(message.subject)) throw new Error("Synthetic reply lost after acceptance");
 		return { messageId };
 	}
 	async fetch() {

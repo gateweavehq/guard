@@ -1,6 +1,6 @@
 import type { CredentialImpactIncident } from "@gateweave/guard-scan";
 import { clip, compose, type Message, type Section } from "../email/templates";
-import { ALERT_LISTED, type DigestNumbers } from "./rules";
+import { ALERT_LISTED, type AlertChangeKind, type DigestNumbers } from "./rules";
 
 /**
  * What an alert or digest may say about a finding: its title and where it is, as a person named
@@ -13,6 +13,37 @@ export interface Told {
 	subject: string;
 	connection: string;
 	credentialImpact?: CredentialImpactNotice;
+}
+
+/** What an alert says of a change to an account: never who, which token or record, or a value. */
+export interface ToldChange {
+	kind: AlertChangeKind;
+	/** Cloudflare's name of the product. */
+	product: string;
+	at: number;
+}
+
+const CHANGE_NAME: Record<AlertChangeKind, string> = {
+	token_changed: "API token created or changed",
+	member_changed: "Member added or changed",
+	rule_removed: "Rule or ruleset deleted or switched off",
+	dns_unproxied: "DNS record no longer proxied",
+};
+
+function changeSection(changes: readonly ToldChange[], connections: string | undefined): Section {
+	const lines: Section["lines"] = changes.slice(0, ALERT_LISTED).map(({ kind, product, at }) => {
+		const time = new Date(at).toISOString().slice(0, 16).replace("T", " ");
+		return `${CHANGE_NAME[kind]} (${clip(product, 40)}), ${time} UTC`;
+	});
+	const more = changes.length - lines.length;
+	if (more > 0) lines.push(`And ${more} more.`);
+	if (connections) {
+		lines.push({
+			text: "The connections page lists them.",
+			link: { label: "Open Connections", url: connections },
+		});
+	}
+	return { title: "Changes in your Cloudflare account", lines };
 }
 
 export interface CredentialImpactNotice {
@@ -145,6 +176,8 @@ export function severityCounts(findings: readonly { severity: string }[]): strin
 interface Links {
 	/** Findings. Undefined when the deployment has no public address to link to. */
 	open?: string | undefined;
+	/** Where account changes are listed. */
+	connections?: string | undefined;
 	unsubscribe?: string | undefined;
 }
 
@@ -155,17 +188,32 @@ function footerFor(reason: string, links: Links) {
 		: { footer };
 }
 
-/** One workspace's new critical and high findings, after a scan. */
+/** One workspace's new critical and high findings and account changes, after a scan. */
 export function alertEmail({
 	workspace,
 	findings,
+	changes = [],
 	links,
 }: {
 	workspace: string;
 	findings: readonly Told[];
+	changes?: readonly ToldChange[];
 	links: Links;
 }): Message {
 	const name = clip(workspace, 60);
+	const changed = plural(changes.length, "account change");
+	if (findings.length === 0) {
+		return compose({
+			subject: `${name}: ${changed} to check`,
+			heading: "Account changes to check",
+			body: [`Guard saw ${changed} in ${name} that may need a look.`],
+			sections: [changeSection(changes, undefined)],
+			...(links.connections && {
+				action: { label: "Open Connections", url: links.connections },
+			}),
+			...footerFor(`You get this because alerts are sent to you in ${name}.`, links),
+		});
+	}
 	const counts = severityCounts(findings);
 	const listed = findings.slice(0, ALERT_LISTED);
 	const incident = findings.length === 1 ? findings[0]?.credentialImpact?.incident : undefined;
@@ -182,6 +230,7 @@ export function alertEmail({
 	if (more > 0) {
 		sections.push({ title: `And ${plural(more, "more")}`, lines: ["Findings lists all of them."] });
 	}
+	if (changes.length > 0) sections.push(changeSection(changes, links.connections));
 	const headline = incident ? IMPACT_HEADLINE[incident.state] : "New serious findings";
 	const action = incident
 		? { label: "Open the Track incident", url: impactTrackLink(incident.issue) }
