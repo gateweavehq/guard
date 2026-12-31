@@ -12,8 +12,9 @@ import {
 	sendableImpactNotices,
 	settleImpactDelivery,
 } from "./credential-impact";
-import { alertEmail, digestEmail, type Told } from "./emails";
+import { alertEmail, digestEmail, type Told, type ToldChange } from "./emails";
 import {
+	ALERT_CHANGES,
 	ALERT_EVERY_MS,
 	ALERT_STALE_MS,
 	type DigestNumbers,
@@ -41,6 +42,14 @@ const WORKSPACES_PER_RUN = 200;
 /** Findings that make an alert: open, not dismissed, serious, raised since they were last told. */
 const PENDING = `source <> 'credential-incident' AND resolved_at IS NULL AND dismissed_at IS NULL AND severity IN ('critical', 'high')
 	AND (notified_at IS NULL OR notified_at < raised_at)`;
+
+/**
+ * Account changes still to be told: of the emailed kinds, and made after the account's first read,
+ * which is history. The kinds are the code's own words, not values from anyone.
+ */
+const PENDING_CHANGES = `notified_at IS NULL
+	AND kind IN (${ALERT_CHANGES.map((kind) => `'${kind}'`).join(", ")})
+	AND happened_at > (SELECT changes_alert_after FROM connection WHERE id = account_change.connection_id)`;
 
 interface Recipient {
 	userId: string;
@@ -87,7 +96,11 @@ async function linksFor(
 	if (!origin) return { links: {}, headers: undefined };
 	const unsubscribe = `${origin}/api/unsubscribe/${await unsubscribeToken(kind, workspace.id, userId)}`;
 	return {
-		links: { open: `${origin}/${encodeURIComponent(workspace.slug)}/findings`, unsubscribe },
+		links: {
+			open: `${origin}/${encodeURIComponent(workspace.slug)}/findings`,
+			connections: `${origin}/${encodeURIComponent(workspace.slug)}/connections`,
+			unsubscribe,
+		},
 		// Email Service accepts these only with an HTTPS link, which a local server does not have.
 		headers: unsubscribe.startsWith("https:")
 			? {
@@ -144,11 +157,12 @@ function workspaceOf(db: Database, id: string): Promise<Workspace | null> {
 }
 
 /**
- * Emails the members who have it on about findings that are new and critical or high: one email per
- * workspace, at most one an hour. Findings raised in between wait and go in the next. The hourly run
+ * Emails the members who have it on about findings that are new and critical or high, and about
+ * the account changes that matter (`ALERT_CHANGES`): one email per workspace, at most one an hour.
+ * What comes in between waits and goes in the next. The hourly run
  * calls this after the scans, so a finding from "Scan now" is told by the next hour at the latest.
- * A finding is settled when its email is claimed, so a send that fails is not retried: an alert
- * that arrives twice is worse than one that does not, and the page and the digest still show it.
+ * A finding or a change is settled when its email is claimed, so a send that fails is not retried:
+ * an alert that arrives twice is worse than one that does not, and the pages still show it.
  */
 export async function sendAlerts(
 	deps: NotifyDeps,
@@ -164,6 +178,13 @@ export async function sendAlerts(
 		)
 		.bind(stale)
 		.all<{ organization_id: string }>();
+	const { results: changed } = await db.$client
+		.prepare(
+			`SELECT DISTINCT organization_id FROM account_change WHERE ${PENDING_CHANGES}
+			AND happened_at > ?1 ORDER BY organization_id LIMIT ${WORKSPACES_PER_RUN}`,
+		)
+		.bind(stale)
+		.all<{ organization_id: string }>();
 	let impactId: string | undefined;
 	if (deps.credentialImpact) {
 		try {
@@ -172,7 +193,7 @@ export async function sendAlerts(
 			console.error("Credential impact alert eligibility could not be read");
 		}
 	}
-	const candidates = new Set(results.map(({ organization_id }) => organization_id));
+	const candidates = new Set([...results, ...changed].map((row) => row.organization_id));
 	if (impactId) candidates.add(impactId);
 	let workspaces = 0;
 	let sent = 0;
@@ -195,8 +216,25 @@ export async function sendAlerts(
 			)
 			.bind(id, stale, now)
 			.all<{ severity: string; title: string; subject: string; connection_id: string }>();
+		const { results: claimed } = await db.$client
+			.prepare(
+				`UPDATE account_change SET notified_at = ?3
+				WHERE organization_id = ?1 AND ${PENDING_CHANGES} AND happened_at > ?2
+				RETURNING entry_id, kind, product, happened_at`,
+			)
+			.bind(id, stale, now)
+			.all<{
+				entry_id: string;
+				kind: ToldChange["kind"];
+				product: string;
+				happened_at: number;
+			}>();
+		// Two connections of one account read the same entry: it is one change.
+		const changes: ToldChange[] = [...new Map(claimed.map((row) => [row.entry_id, row])).values()]
+			.map((row) => ({ kind: row.kind, product: row.product, at: row.happened_at }))
+			.sort((a, b) => b.at - a.at);
 		const workspace = await workspaceOf(db, id);
-		if (!workspace || (told.length === 0 && id !== impactId)) continue;
+		if (!workspace || (told.length === 0 && changes.length === 0 && id !== impactId)) continue;
 		const { results: connections } = await db.$client
 			.prepare("SELECT id, name FROM connection WHERE organization_id = ?1")
 			.bind(id)
@@ -224,7 +262,7 @@ export async function sendAlerts(
 						return undefined;
 					})
 				: undefined;
-		if (!findings.length && !impact?.notices.length) continue;
+		if (!findings.length && !changes.length && !impact?.notices.length) continue;
 		const byRecipient = new Map<string, Set<string>>();
 		for (const row of impact?.claims ?? []) {
 			const selected = byRecipient.get(row.recipient_user_id) ?? new Set<string>();
@@ -259,8 +297,8 @@ export async function sendAlerts(
 					...noticed.filter((item) => allowed.has(noticeKey(item))).map(({ finding }) => finding),
 					...findings,
 				];
-				return shown.length
-					? alertEmail({ workspace: workspace.name, findings: shown, links })
+				return shown.length || changes.length
+					? alertEmail({ workspace: workspace.name, findings: shown, changes, links })
 					: undefined;
 			},
 			async ({ userId }, outcome) => {

@@ -26,6 +26,19 @@ export const ALERT_LISTED = 15;
 /** Severities that send an email. The others are for the page and the digest. */
 export const ALERT_SEVERITIES = ["critical", "high"] as const;
 
+/**
+ * The changes to a connected account that are emailed as well as listed. The other listed kinds
+ * stay on the connections page.
+ */
+export const ALERT_CHANGES = [
+	"token_changed",
+	"member_changed",
+	"rule_removed",
+	"dns_unproxied",
+] as const;
+
+export type AlertChangeKind = (typeof ALERT_CHANGES)[number];
+
 export interface KnownFinding {
 	raisedAt: number;
 	resolvedAt: number | null;
