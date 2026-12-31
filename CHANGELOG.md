@@ -10,6 +10,15 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.5] - 2026-12-31
+
+A search in the server settings says so when it gets no answer.
+
+### Fixed
+
+- **Server settings.** A search that got no answer, for example without a connection, showed nothing. The page now says
+  that it did not work. ([#211](https://github.com/gateweavehq/guard/pull/211))
+
 ## [0.19.4] - 2026-12-31
 
 Daily traffic counts now go after 90 days even when a Cloudflare connection can no longer be read.
