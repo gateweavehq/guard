@@ -10,6 +10,24 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.2] - 2026-12-31
+
+Names in invitation emails no longer turn into links.
+
+### Changed
+
+- **Names.** A new or changed account or workspace name that holds a web address is refused, with a sentence that says
+  so. Names stored earlier stay, and are written in emails without a link.
+
+### Fixed
+
+- **Invitation emails.** Each email counts towards its sender's 100 a day, also when an invitation is sent again. More
+  invitations still work as links. ([#203](https://github.com/gateweavehq/guard/pull/203))
+
+### If you run your own
+
+- No migration and no new setting.
+
 ## [0.19.1] - 2026-12-31
 
 Guard now says when something was not checked, and no longer calls old findings new.
