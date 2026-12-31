@@ -13,8 +13,7 @@ export function fakeFetch(handler: (request: Request) => Response | Promise<Resp
 }
 
 export function json(body: unknown, init: ResponseInit = {}): Response {
-	return new Response(JSON.stringify(body), {
-		...init,
-		headers: { "Content-Type": "application/json", ...init.headers },
-	});
+	const headers = new Headers(init.headers);
+	if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+	return new Response(JSON.stringify(body), { ...init, headers });
 }

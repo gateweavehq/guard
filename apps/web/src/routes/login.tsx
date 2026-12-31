@@ -7,6 +7,7 @@ import { LiveButton } from "#/components/live-button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { authClient, inAuthorizationFlow } from "#/lib/auth-client";
+import { formText } from "#/lib/form";
 import { safeRedirect } from "#/lib/redirect";
 import { optionalOrDropped } from "#/lib/search-schema";
 import { getAuthOptions, getSession } from "#/lib/session";
@@ -100,8 +101,8 @@ function SignInForm() {
 	async function onSubmit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		const form = new FormData(event.currentTarget);
-		const email = String(form.get("email"));
-		const password = String(form.get("password"));
+		const email = formText(form, "email");
+		const password = formText(form, "password");
 		setPending(true);
 		setError(null);
 		const result =
@@ -110,7 +111,7 @@ function SignInForm() {
 				: await authClient.signUp.email({
 						email,
 						password,
-						name: String(form.get("name")),
+						name: formText(form, "name"),
 						// Where the verification email brings them back to, such as an invitation.
 						callbackURL: next,
 					});

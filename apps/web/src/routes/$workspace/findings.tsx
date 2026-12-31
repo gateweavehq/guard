@@ -290,7 +290,7 @@ function FindingsPage() {
 				onSubmit={(event) => {
 					event.preventDefault();
 					const q = new FormData(event.currentTarget).get("q");
-					navigate({
+					void navigate({
 						search: (prev) => ({
 							...prev,
 							q: typeof q === "string" && q.trim() ? q.trim() : undefined,
@@ -407,7 +407,7 @@ function FindingsPage() {
 								searchField.current.value = "";
 								searchField.current.focus();
 							}
-							navigate({ search: {} });
+							void navigate({ search: {} });
 						}}
 					>
 						{TEXT.clear}

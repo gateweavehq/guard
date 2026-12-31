@@ -34,12 +34,13 @@
 		"deploy": "bun run --cwd apps/web deploy",
 		"wrangler": "bun run --cwd apps/web wrangler --cwd ../..",
 		"typecheck": "bun run --workspaces --if-present typecheck",
-		"test": "bun run --workspaces --if-present test && node --test scripts/check-dependency-audit.test.mjs scripts/ci-paths.test.mjs scripts/dependabot-policy.test.mjs scripts/install-policy.test.mjs scripts/repair-lock.test.mjs scripts/shared-parts.test.mjs scripts/test-files.test.mjs scripts/update-copy.test.mjs",
+		"test": "bun run --workspaces --if-present test && node --test scripts/check-dependency-audit.test.mjs scripts/ci-paths.test.mjs scripts/dependabot-policy.test.mjs scripts/install-policy.test.mjs scripts/lint-step.test.mjs scripts/repair-lock.test.mjs scripts/shared-parts.test.mjs scripts/test-files.test.mjs scripts/update-copy.test.mjs",
 		"audit:dependencies": "node scripts/check-dependency-audit.mjs",
 		"repair:lock": "node scripts/repair-lock.mjs",
 		"check": "biome check && node scripts/shared-parts.mjs && node scripts/check-kept-promises.mjs --root .",
 		"format": "biome check --write",
-		"verify": "bun run check && bun run typecheck && bun run test && bun run build"
+		"verify": "bun run check && bun run lint && bun run typecheck && bun run test && bun run build",
+		"lint": "oxlint --type-aware --deny-warnings"
 	},
 	"trustedDependencies": [
 		"esbuild",
@@ -54,6 +55,8 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.12",
+		"oxlint": "1.99.0",
+		"oxlint-tsgolint": "7.1.2000",
 		"typescript": "catalog:"
 	},
 	"cloudflare": {

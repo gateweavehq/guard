@@ -17,6 +17,10 @@ const ACCOUNT = "023e105f4ecef8ad9ca31a8372d0c353";
 const NOW = Date.parse("2026-12-18T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
 const at = (ms: number) => new Date(NOW - ms).toISOString();
+
+/** The address fetch was called with, whether it got a string, URL or Request. */
+const fetchUrl = (input: RequestInfo | URL) =>
+	typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 const ZONE: Zone = { id: "a".repeat(32), name: "shop.example", status: "active", plan: null };
 
 const kindOf = (dnssec: Dnssec) => dnssecFinding(ACCOUNT, ZONE, dnssec, NOW)?.kind ?? null;
@@ -99,7 +103,7 @@ describe("readConnectionDnssec", () => {
 	it("holds only the zone it could not read", async () => {
 		const other: Zone = { ...ZONE, id: "b".repeat(32), name: "blog.example" };
 		const fetch = (async (input: RequestInfo | URL) =>
-			String(input).includes(ZONE.id)
+			fetchUrl(input).includes(ZONE.id)
 				? new Response(null, { status: 403 })
 				: Response.json({
 						success: true,
@@ -155,7 +159,7 @@ describe("readConnectionDnssec", () => {
 	])("says forbidden after %s: a refusal says what to fix", async (_, statuses) => {
 		const zones = statuses.map((_, at) => ({ ...ZONE, id: String(at + 1).repeat(32) }));
 		const fetch = (async (input: RequestInfo | URL) => {
-			const at = zones.findIndex((zone) => String(input).includes(zone.id));
+			const at = zones.findIndex((zone) => fetchUrl(input).includes(zone.id));
 			return new Response(null, { status: statuses[at] });
 		}) as typeof globalThis.fetch;
 		const read = await readConnectionDnssec(ACCOUNT, "t", { fetch }, zones, NOW);
@@ -213,7 +217,7 @@ describe("readConnectionDnssec", () => {
 		const zones = [ZONE, { ...ZONE, id: "b".repeat(32) }];
 		const fetch = (async (input: RequestInfo | URL) =>
 			new Response(null, {
-				status: String(input).includes(ZONE.id) ? 429 : 503,
+				status: fetchUrl(input).includes(ZONE.id) ? 429 : 503,
 			})) as typeof globalThis.fetch;
 		const read = await readConnectionDnssec(ACCOUNT, "t", { fetch }, zones, NOW + DAY);
 		expect(firstZone(NOW + DAY, zones.length)).toBe(1);
@@ -230,7 +234,7 @@ describe("readConnectionDnssec", () => {
 		for (const now of [NOW, NOW + DAY]) {
 			const asked: number[] = [];
 			const fetch = (async (input: RequestInfo | URL) => {
-				asked.push(zones.findIndex((zone) => String(input).includes(zone.id)));
+				asked.push(zones.findIndex((zone) => fetchUrl(input).includes(zone.id)));
 				await new Promise((resolve) => setTimeout(resolve, 30));
 				return Response.json({ success: true, result: { status: "active", modified_on: null } });
 			}) as typeof globalThis.fetch;
