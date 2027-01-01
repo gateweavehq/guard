@@ -35,7 +35,7 @@ function AccountPage() {
 					Every session of this account has ended, here and anywhere else.
 				</p>
 				<Button variant="outline" size="sm" asChild>
-					<Link to="/login">Back to sign-in</Link>
+					<a href="/login">Back to sign-in</a>
 				</Button>
 				<LegalLinks links={legal} />
 			</main>
@@ -50,7 +50,7 @@ function AccountPage() {
 					Your account and your place in every workspace are gone.
 				</p>
 				<Button variant="outline" size="sm" asChild>
-					<Link to="/login">Back to sign-in</Link>
+					<a href="/login">Back to sign-in</a>
 				</Button>
 				<LegalLinks links={legal} />
 			</main>
@@ -306,6 +306,7 @@ function ChangePassword({ email, hasPassword }: { email: string; hasPassword: bo
  * tell. Those tries don't limit signing in again.
  */
 function SignOutEverywhere({ onSignedOut }: { onSignedOut: () => void }) {
+	const router = useRouter();
 	const [error, setError] = useState<string | null>(null);
 	const [pending, setPending] = useState(false);
 
@@ -318,6 +319,7 @@ function SignOutEverywhere({ onSignedOut }: { onSignedOut: () => void }) {
 			setError(failure(result.error));
 			return;
 		}
+		router.clearCache();
 		onSignedOut();
 	}
 
@@ -357,6 +359,7 @@ function DeleteAccount({
 	hasPassword: boolean;
 	onDeleted: () => void;
 }) {
+	const router = useRouter();
 	const [open, setOpen] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [pending, setPending] = useState(false);
@@ -379,6 +382,7 @@ function DeleteAccount({
 			setError(failure(result.error));
 			return;
 		}
+		router.clearCache();
 		onDeleted();
 	}
 

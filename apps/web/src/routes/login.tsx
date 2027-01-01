@@ -11,6 +11,7 @@ import { formText } from "#/lib/form";
 import { safeRedirect } from "#/lib/redirect";
 import { optionalOrDropped } from "#/lib/search-schema";
 import { getAuthOptions, getSession } from "#/lib/session";
+import { openSignedIn } from "#/lib/session-end";
 import { signInRefusal } from "#/lib/sign-in-refusal";
 
 // Loose, so the parameters of an assistant's authorization request stay in the URL. The OAuth client
@@ -128,8 +129,7 @@ function SignInForm() {
 		// The auth client is already on its way back to the assistant's authorization.
 		if (inAuthorizationFlow(window.location.search)) return;
 		setPending(false);
-		await router.invalidate();
-		await router.navigate({ href: next });
+		await openSignedIn(router, next);
 	}
 
 	return (

@@ -1,4 +1,4 @@
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import {
 	ArrowLeftRight,
 	ChevronDown,
@@ -12,6 +12,7 @@ import {
 	UserRound,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { MemberAvatar } from "#/components/members/member-avatar";
 import { Button } from "#/components/ui/button";
 import {
@@ -25,6 +26,7 @@ import {
 import { authClient } from "#/lib/auth-client";
 import { legalEntries } from "#/lib/legal";
 import { badgeText, FINDINGS_SEEN_EVENT } from "#/lib/new-findings";
+import { signOutToSignIn } from "#/lib/session-end";
 import { cn } from "#/lib/utils";
 import { isAdminRole, useMyRole, useWorkspace } from "./context";
 import { PAGES, SERVER_PAGE } from "./pages";
@@ -195,11 +197,10 @@ function WorkspaceMenu() {
 	const { name, slug, legal } = useWorkspace();
 	const legalPages = legalEntries(legal);
 	const admin = isAdminRole(useMyRole());
-	const navigate = useNavigate();
 
 	async function signOut() {
-		await authClient.signOut();
-		await navigate({ to: "/login" });
+		const failed = await signOutToSignIn(() => authClient.signOut());
+		if (failed) toast.error("Could not sign out", { description: failed });
 	}
 
 	return (
