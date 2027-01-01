@@ -18,8 +18,17 @@ export interface Acting {
  * start here.
  */
 export async function currentMember(slug: string) {
+	const found = await memberOrSignedOut(slug);
+	return found === "signed-out" ? null : found;
+}
+
+/**
+ * The same, telling apart nobody signed in ("signed-out") from a person who is not a member (null):
+ * a page sends the first to sign in and shows the second "not found", from the one check.
+ */
+export async function memberOrSignedOut(slug: string) {
 	const session = await getAuth().api.getSession({ headers: getRequestHeaders() });
-	if (!session) return null;
+	if (!session) return "signed-out" as const;
 	const membership = await findMembership(db, slug, session.user.id);
 	return membership && { user: session.user, membership };
 }

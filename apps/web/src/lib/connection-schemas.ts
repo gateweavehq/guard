@@ -26,8 +26,12 @@ export const SEVERITIES: readonly FindingSeverity[] = [
 ];
 export const STATUSES: readonly FindingStatus[] = ["open", "resolved", "dismissed"];
 
-/** How many findings one page of the workspace's Findings screen lists. */
-export const FINDINGS_PER_PAGE = 500;
+/**
+ * How many findings one page of the workspace's Findings screen lists. Each group comes with all
+ * its sites and their advice, in the HTML and again in the data the page starts from: 500 made a
+ * busy workspace's Resolved tab over a megabyte on a phone.
+ */
+export const FINDINGS_PER_PAGE = 50;
 
 /** How long the text to look for in the findings may be. */
 export const MAX_FINDINGS_SEARCH = 200;

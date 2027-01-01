@@ -189,6 +189,14 @@ export const Route = createFileRoute("/$workspace/findings")({
 	notFoundComponent: () => <Notice title={TEXT.missing}>{TEXT.missingHint}</Notice>,
 });
 
+/**
+ * After one finding changed, only this page's data is read again: the workspace around it and the
+ * other pages' data did not change, and reading them made the press wait longer.
+ */
+function reloadFindings(router: ReturnType<typeof useRouter>) {
+	return router.invalidate({ filter: (match) => match.routeId === Route.id });
+}
+
 const remediationLabel = (source: FindingView["remediationSource"]) =>
 	`${
 		source === "guard"
@@ -728,6 +736,8 @@ function FindingRow({
 	const router = useRouter();
 	const canManage = isAdminRole(useMyRole());
 	const [dismissing, setDismissing] = useState(false);
+	// A press waits on Track, which can take seconds: the buttons say so and take no second press.
+	const [busy, setBusy] = useState(false);
 	const href = safeHref(finding.url);
 	const grouped = !!group;
 	const actionStyle = grouped
@@ -735,22 +745,32 @@ function FindingRow({
 		: ({ variant: "outline", size: "sm" } as const);
 
 	async function undismiss() {
-		const result = await changeFindings(slug, { action: "undismiss", id: finding.id });
-		if (result.ok) toast.success(TEXT.undismissed);
-		else toast.error(result.error);
-		await router.invalidate();
+		setBusy(true);
+		try {
+			const result = await changeFindings(slug, { action: "undismiss", id: finding.id });
+			if (result.ok) toast.success(TEXT.undismissed);
+			else toast.error(result.error);
+			await reloadFindings(router);
+		} finally {
+			setBusy(false);
+		}
 	}
 
 	async function inTrack(action: "file" | "ask-fix") {
-		const result = await changeFindings(slug, { action, id: finding.id });
-		if (!result.ok) toast.error(result.error);
-		else if (action === "file") {
-			const link = result.track;
-			toast.success(
-				link?.state === "proposed" ? TEXT.filedProposed : TEXT.filed(link?.key ?? "Track"),
-			);
-		} else toast.success(result.waiting ? TEXT.fixWaiting : TEXT.fixSent);
-		await router.invalidate();
+		setBusy(true);
+		try {
+			const result = await changeFindings(slug, { action, id: finding.id });
+			if (!result.ok) toast.error(result.error);
+			else if (action === "file") {
+				const link = result.track;
+				toast.success(
+					link?.state === "proposed" ? TEXT.filedProposed : TEXT.filed(link?.key ?? "Track"),
+				);
+			} else toast.success(result.waiting ? TEXT.fixWaiting : TEXT.fixSent);
+			await reloadFindings(router);
+		} finally {
+			setBusy(false);
+		}
 	}
 
 	const open = finding.status === "open";
@@ -818,12 +838,12 @@ function FindingRow({
 						<span className="text-sm text-muted-foreground">{TEXT.proposed}</span>
 					)}
 					{!link && open && track.configured && (
-						<LiveButton {...actionStyle} onClick={() => inTrack("file")}>
-							{TEXT.fileInTrack}
+						<LiveButton {...actionStyle} disabled={busy} onClick={() => inTrack("file")}>
+							{busy ? TEXT.filing : TEXT.fileInTrack}
 						</LiveButton>
 					)}
 					{askFix && (
-						<LiveButton {...actionStyle} onClick={() => inTrack("ask-fix")}>
+						<LiveButton {...actionStyle} disabled={busy} onClick={() => inTrack("ask-fix")}>
 							{TEXT.askFix}
 						</LiveButton>
 					)}
@@ -833,7 +853,7 @@ function FindingRow({
 						</Button>
 					)}
 					{canManage && finding.status === "dismissed" && (
-						<LiveButton {...actionStyle} onClick={undismiss}>
+						<LiveButton {...actionStyle} disabled={busy} onClick={undismiss}>
 							{TEXT.undismiss}
 						</LiveButton>
 					)}
@@ -873,7 +893,7 @@ function DismissDialog({ finding, onClose }: { finding: FindingView; onClose: ()
 			return;
 		}
 		toast.success(TEXT.dismissed);
-		await router.invalidate();
+		await reloadFindings(router);
 		onClose();
 	}
 
