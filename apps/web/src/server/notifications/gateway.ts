@@ -28,6 +28,7 @@ export async function listNotifications(slug: string): Promise<NotificationsView
 		alertEmail: emailIsOn(choice?.alert_email ?? null, role),
 		digestEmail: emailIsOn(choice?.digest_email ?? null, role),
 		email: member.user.email,
+		emailVerified: member.user.emailVerified,
 		emailConfigured: emailEnabled,
 	};
 }

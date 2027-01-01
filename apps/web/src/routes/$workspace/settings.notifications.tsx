@@ -3,6 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Label } from "#/components/ui/label";
 import { Switch } from "#/components/ui/switch";
+import { VerifyEmailButton } from "#/components/verify-email";
 import { WebhookSettings } from "#/components/webhook-settings";
 import { useWorkspace } from "#/components/workspace/context";
 import { changeNotifications, getNotifications, type NotificationsView } from "#/lib/notifications";
@@ -20,6 +21,8 @@ const TEXT = {
 	digestHint:
 		"On Mondays: what is open by severity, what is new and resolved this week, and how many requests the WAF stopped or challenged.",
 	where: (email: string) => `Email goes to ${email}, the address of your account.`,
+	unverified: (email: string) =>
+		`Nothing is sent to ${email} until you verify it, whatever you choose here.`,
 	noEmail:
 		"This server can't send email yet, so nothing is sent whatever you choose here. Whoever runs it can set that up.",
 	defaults: "Owners and admins get both by default. Members get none until they turn them on.",
@@ -77,7 +80,14 @@ function NotificationsPage() {
 function WhereItGoes({ view }: { view: NotificationsView }) {
 	return (
 		<div className="space-y-1 text-sm text-muted-foreground">
-			<p>{TEXT.where(view.email)}</p>
+			{view.emailConfigured && !view.emailVerified ? (
+				<>
+					<p role="note">{TEXT.unverified(view.email)}</p>
+					<VerifyEmailButton email={view.email} variant="outline" size="sm" />
+				</>
+			) : (
+				<p>{TEXT.where(view.email)}</p>
+			)}
 			{!view.emailConfigured && <p role="note">{TEXT.noEmail}</p>}
 			<p>{TEXT.defaults}</p>
 		</div>

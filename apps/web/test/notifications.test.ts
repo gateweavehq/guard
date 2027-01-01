@@ -429,6 +429,7 @@ describe("the switches", () => {
 		expect((await settings(world, world.owner)).body).toMatchObject({
 			alertEmail: true,
 			digestEmail: true,
+			emailVerified: true,
 		});
 		expect((await settings(world, mia)).body).toMatchObject({
 			alertEmail: false,
