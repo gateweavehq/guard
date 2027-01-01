@@ -221,6 +221,8 @@ export async function reportDue(db: Database, settings: SecretsKeySettings) {
 		.limit(CONNECTIONS_PER_RUN);
 	let connections = 0;
 	let sent = 0;
+	// Reports that threw: our side (D1, a key that won't open). Track refusing one is stored and shown.
+	let failed = 0;
 	for (const { id } of due) {
 		const remaining = EVENTS_PER_RUN - sent;
 		if (remaining <= 0) break;
@@ -231,10 +233,11 @@ export async function reportDue(db: Database, settings: SecretsKeySettings) {
 				sent++;
 			});
 		} catch {
-			// One failed report cannot hold back another connection.
+			// One failed report cannot hold back another connection, and still fails the job (AGT-420).
+			failed++;
 		}
 	}
-	return { connections, sent };
+	return { connections, sent, failed };
 }
 
 /** A delivery failure cannot undo a recorded scan or a person's dismissal. */

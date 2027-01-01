@@ -307,7 +307,12 @@ describe("Guard's own statements", () => {
 		const db = createDb(database);
 
 		state.failures = 1;
-		expect(await scanDue({ db, settings: {} })).toEqual({ scanned: 0, failed: 0 });
+		expect(await scanDue({ db, settings: {} })).toEqual({
+			scanned: 0,
+			failed: 0,
+			worked: 0,
+			ours: 0,
+		});
 
 		expect(state.sent).toHaveLength(2);
 	});

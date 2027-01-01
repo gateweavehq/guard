@@ -11,7 +11,7 @@ import {
 	credentialImpactBinding,
 	credentialImpactTarget,
 } from "./credential-impact-settings";
-import { SCAN_LEASE_MS, type ScanDeps, upstreamOptions } from "./scan";
+import { DUE_SOON_MS, SCAN_LEASE_MS, type ScanDeps, upstreamOptions } from "./scan";
 import { tokenPlace } from "./tokens";
 
 const FEED_INTERVAL_MS = 60 * 60 * 1000;
@@ -32,7 +32,7 @@ function claim(db: Database, binding: CredentialImpactBinding, now: number) {
 	return db.$client
 		.prepare(
 			`UPDATE credential_impact_feed SET scan_started_at = ?1
-			WHERE organization_id = ?2 AND next_scan_at <= ?1
+			WHERE organization_id = ?2 AND next_scan_at <= ?1 + ?6
 				AND (scan_started_at IS NULL OR scan_started_at < ?3)
 				AND EXISTS (
 					SELECT 1 FROM connection
@@ -50,6 +50,9 @@ function claim(db: Database, binding: CredentialImpactBinding, now: number) {
 			now - SCAN_LEASE_MS,
 			binding.repositoryId,
 			credentialImpactTarget(binding),
+			// A feed due a little after this run is read now, or the hourly run would skip it to the
+			// next and read it every two hours (AGT-420).
+			DUE_SOON_MS,
 		)
 		.first<ClaimedFeed>();
 }
@@ -185,6 +188,15 @@ const insertRevisions = `${newer}
 type FeedScanDeps = ScanDeps & { settings: CredentialImpactSettings };
 type FeedScanResult = { scanned: number; failed: number };
 
+/**
+ * How the credential-impacts job went (AGT-420): failed when a claim, the token, the read or the
+ * write failed; IDLE when no feed was due, so a failure stays until the feed is read again.
+ */
+export function impactsWent(result: FeedScanResult): boolean | "idle" {
+	if (result.failed > 0) return false;
+	return result.scanned > 0 ? true : "idle";
+}
+
 async function readReports(
 	binding: CredentialImpactBinding,
 	token: string,
@@ -266,7 +278,8 @@ export async function scanCredentialImpactDue(
 	} catch {
 		try {
 			const released = await finish.run();
-			return { scanned: released.meta.changes, failed: released.meta.changes };
+			// The read failed, whether or not this run still held the feed to give it back.
+			return { scanned: released.meta.changes, failed: Math.max(1, released.meta.changes) };
 		} catch {
 			return { scanned: 0, failed: 1 };
 		}
