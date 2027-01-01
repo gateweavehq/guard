@@ -10,6 +10,30 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.7] - 2027-01-01
+
+An alert that no mail server takes is no longer lost, and you can watch the scheduled jobs from outside.
+
+### Added
+
+- **`GET /health/jobs`** says for each scheduled job when it last ran and whether it worked: names, ages and states, nothing
+  else. It answers 200 when all are well and 503 otherwise, so any monitor can watch it.
+- **Webhooks.** When Guard gives up on a webhook after a day, the workspace's owners get one mail about it.
+
+### Fixed
+
+- **Alerts.** A mail that was refused for every recipient was not sent again. It now goes out the next hour, together with
+  whatever else waits. One that reached somebody is not sent twice.
+- **Scans.** The hourly run scans as many due connections as fit, and a scan that never finished no longer holds up the
+  others.
+- **Scheduled jobs.** A failure in one workspace or one table no longer stops the rest.
+
+All in [#215](https://github.com/gateweavehq/guard/pull/215).
+
+### If you run your own
+
+- Migration `0027` only adds to the database and runs with the deploy. The version before still works on it. No new setting.
+
 ## [0.19.6] - 2027-01-01
 
 One press makes one invitation and one membership, also when two requests arrive at the same moment.
