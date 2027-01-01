@@ -2,6 +2,7 @@ import { createRouter as createTanStackRouter } from "@tanstack/react-router";
 import { createIsomorphicFn, getGlobalStartContext } from "@tanstack/react-start";
 import { RouteError } from "./components/route-error";
 import { focusNewPage } from "./lib/focus";
+import { reloadOnMissingCode } from "./lib/new-build";
 import { routeTree } from "./routeTree.gen";
 
 /**
@@ -30,6 +31,9 @@ export function getRouter() {
 		defaultErrorComponent: RouteError,
 		ssr: { nonce: requestNonce() },
 	});
+
+	// A release while the page is open: the page loads the new version once, not an error page.
+	if (typeof window !== "undefined") reloadOnMissingCode();
 
 	// Moving between pages in the browser says nothing by itself. The first page is the browser's.
 	if (typeof document !== "undefined") {
