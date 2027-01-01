@@ -267,7 +267,14 @@ async function read(
 		try {
 			changes = await readConnectionChanges(deps.db, connection, token, options, now);
 		} catch (error) {
-			console.error(`scan: changes ${error instanceof Error ? error.name : "failure"}`);
+			console.error(
+				`scan: changes ${error instanceof Error ? error.name : "failure"} connection ${connection.id}`,
+			);
+			changes = {
+				outcome: "unrecorded",
+				behind: false,
+				statements: [changesNotRecorded(deps.db, connection.id)],
+			};
 		}
 		return {
 			changes,
@@ -404,6 +411,10 @@ async function scanConnection(
 	} catch (error) {
 		failure = outcomeOf(error);
 	}
+	// The row's id is enough to find it; a name or a target is the workspace's own business.
+	if (failure === "invalid_response" || failure === "unavailable" || failure === "unreadable") {
+		console.error(`scan: ${failure} connection ${connection.id}`);
+	}
 
 	try {
 		if (seen === null) {
@@ -423,6 +434,7 @@ async function scanConnection(
 			connection,
 			await withChanges(
 				db,
+				connection,
 				await withProtection(db, connection, await withTraffic(db, connection, seen, now), now),
 			),
 			now,
@@ -705,18 +717,27 @@ async function withSiteCheck(
 	return { ...seen, findings };
 }
 
+const changesNotRecorded = (db: Database, connectionId: string) =>
+	db.$client
+		.prepare("UPDATE connection SET changes_outcome = 'unrecorded' WHERE id = ?1")
+		.bind(connectionId);
+
 /**
  * Stores what changed in the account, in a batch of its own: if it cannot be written, nothing of it
  * is, and the next scan reads the same entries again.
  */
-async function withChanges(db: Database, seen: Seen): Promise<Seen> {
+async function withChanges(db: Database, connection: Claimed, seen: Seen): Promise<Seen> {
 	if (!seen.changes) return seen;
 	try {
 		await db.$client.batch(seen.changes.statements);
 	} catch (error) {
 		console.error(
-			`scan: could not store changes ${error instanceof Error ? error.name : "failure"}`,
+			`scan: could not store changes ${error instanceof Error ? error.name : "failure"} connection ${connection.id}`,
 		);
+		// In a write of its own: the row must not go on saying the last read was fine.
+		await changesNotRecorded(db, connection.id)
+			.run()
+			.catch(() => undefined);
 		return { ...seen, changes: null };
 	}
 	return seen;

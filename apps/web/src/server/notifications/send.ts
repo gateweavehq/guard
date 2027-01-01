@@ -264,143 +264,158 @@ export async function sendAlerts(
 	let workspaces = 0;
 	let sent = 0;
 	let failed = 0;
+	// The claim carries this run's time, so only what this run claimed is given back.
+	const giveBack = (id: string) =>
+		db.$client.batch([
+			db.$client
+				.prepare(
+					"UPDATE finding SET notified_at = NULL WHERE organization_id = ?1 AND notified_at = ?2",
+				)
+				.bind(id, now),
+			db.$client
+				.prepare(
+					"UPDATE account_change SET notified_at = NULL WHERE organization_id = ?1 AND notified_at = ?2",
+				)
+				.bind(id, now),
+			db.$client
+				.prepare(
+					"DELETE FROM notification_log WHERE organization_id = ?1 AND kind = 'alert' AND sent_at = ?2",
+				)
+				.bind(id, now),
+		]);
 	for (const id of candidates) {
-		// The slot comes first, in one statement, so that two runs at once cannot both take it.
-		const slot = await db.$client
-			.prepare(
-				`INSERT INTO notification_log (organization_id, kind, period, sent_at)
-				SELECT ?1, 'alert', ?2, ?3 WHERE NOT EXISTS (
-					SELECT 1 FROM notification_log WHERE organization_id = ?1 AND kind = 'alert' AND sent_at > ?4
-				)`,
-			)
-			.bind(id, crypto.randomUUID(), now, now - ALERT_EVERY_MS)
-			.run();
-		if (slot.meta.changes === 0) continue;
-		const { results: told } = await db.$client
-			.prepare(
-				`UPDATE finding SET notified_at = ?3 WHERE organization_id = ?1 AND ${PENDING} AND raised_at > ?2
-				RETURNING severity, title, subject, connection_id`,
-			)
-			.bind(id, stale, now)
-			.all<{ severity: string; title: string; subject: string; connection_id: string }>();
-		const { results: claimed } = await db.$client
-			.prepare(
-				`UPDATE account_change SET notified_at = ?3
-				WHERE organization_id = ?1 AND ${PENDING_CHANGES} AND happened_at > ?2
-				RETURNING entry_id, kind, product, happened_at`,
-			)
-			.bind(id, stale, now)
-			.all<{
-				entry_id: string;
-				kind: ToldChange["kind"];
-				product: string;
-				happened_at: number;
-			}>();
-		// Two connections of one account read the same entry: it is one change.
-		const changes: ToldChange[] = [...new Map(claimed.map((row) => [row.entry_id, row])).values()]
-			.map((row) => ({ kind: row.kind, product: row.product, at: row.happened_at }))
-			.sort((a, b) => b.at - a.at);
-		const workspace = await workspaceOf(db, id);
-		if (!workspace || (told.length === 0 && changes.length === 0 && id !== impactId)) continue;
-		const { results: connections } = await db.$client
-			.prepare("SELECT id, name FROM connection WHERE organization_id = ?1")
-			.bind(id)
-			.all<{ id: string; name: string }>();
-		const names = new Map(connections.map((one) => [one.id, one.name]));
-		const findings: Told[] = told
-			.map((row) => ({
-				severity: row.severity,
-				title: row.title,
-				subject: row.subject,
-				connection: names.get(row.connection_id) ?? "",
-			}))
-			.sort((a, b) => Number(a.severity !== "critical") - Number(b.severity !== "critical"));
-		const eligible = await recipientsOf(db, id, "alert");
-		const recipients = Array.from(new Map(eligible.map((one) => [one.userId, one])).values());
-		const impact =
-			id === impactId && deps.credentialImpact
-				? await claimImpactNotices(
-						db,
-						deps.credentialImpact,
-						recipients.map(({ userId }) => userId),
-						now,
-					).catch(() => {
-						console.error("Credential impact alerts could not be claimed");
-						ours++;
-						return undefined;
-					})
-				: undefined;
-		if (!findings.length && !changes.length && !impact?.notices.length) continue;
-		const byRecipient = new Map<string, Set<string>>();
-		for (const row of impact?.claims ?? []) {
-			const selected = byRecipient.get(row.recipient_user_id) ?? new Set<string>();
-			selected.add(noticeKey(row));
-			byRecipient.set(row.recipient_user_id, selected);
-		}
-		const noticesFor = (userId: string) => {
-			const selected = byRecipient.get(userId);
-			return impact?.notices.filter((entry) => selected?.has(noticeKey(entry))) ?? [];
-		};
-		const sendable = new Map<string, Set<string>>();
-		workspaces++;
-		const outcome = await sendTo(
-			deps,
-			"alert",
-			workspace,
-			recipients,
-			async (links, recipient) => {
-				const noticed = noticesFor(recipient.userId);
-				const allowed =
-					impact?.bindingId && deps.credentialImpact && noticed.length
-						? await sendableImpactNotices(
-								db,
-								deps.credentialImpact,
-								impact.bindingId,
-								recipient,
-								noticed,
-							)
-						: new Set<string>();
-				sendable.set(recipient.userId, allowed);
-				const shown = [
-					...noticed.filter((item) => allowed.has(noticeKey(item))).map(({ finding }) => finding),
-					...findings,
-				];
-				return shown.length || changes.length
-					? alertEmail({ workspace: workspace.name, findings: shown, changes, links })
+		// Until a mail is tried, a failure gives the claim back, so that the next run tells it.
+		let sending = false;
+		try {
+			// The slot comes first, in one statement, so that two runs at once cannot both take it.
+			const slot = await db.$client
+				.prepare(
+					`INSERT INTO notification_log (organization_id, kind, period, sent_at)
+					SELECT ?1, 'alert', ?2, ?3 WHERE NOT EXISTS (
+						SELECT 1 FROM notification_log WHERE organization_id = ?1 AND kind = 'alert' AND sent_at > ?4
+					)`,
+				)
+				.bind(id, crypto.randomUUID(), now, now - ALERT_EVERY_MS)
+				.run();
+			if (slot.meta.changes === 0) continue;
+			const { results: told } = await db.$client
+				.prepare(
+					`UPDATE finding SET notified_at = ?3 WHERE organization_id = ?1 AND ${PENDING} AND raised_at > ?2
+					RETURNING severity, title, subject, connection_id`,
+				)
+				.bind(id, stale, now)
+				.all<{ severity: string; title: string; subject: string; connection_id: string }>();
+			const { results: claimed } = await db.$client
+				.prepare(
+					`UPDATE account_change SET notified_at = ?3
+					WHERE organization_id = ?1 AND ${PENDING_CHANGES} AND happened_at > ?2
+					RETURNING entry_id, kind, product, happened_at`,
+				)
+				.bind(id, stale, now)
+				.all<{
+					entry_id: string;
+					kind: ToldChange["kind"];
+					product: string;
+					happened_at: number;
+				}>();
+			// Two connections of one account read the same entry: it is one change.
+			const changes: ToldChange[] = [...new Map(claimed.map((row) => [row.entry_id, row])).values()]
+				.map((row) => ({ kind: row.kind, product: row.product, at: row.happened_at }))
+				.sort((a, b) => b.at - a.at);
+			const workspace = await workspaceOf(db, id);
+			if (!workspace || (told.length === 0 && changes.length === 0 && id !== impactId)) continue;
+			const { results: connections } = await db.$client
+				.prepare("SELECT id, name FROM connection WHERE organization_id = ?1")
+				.bind(id)
+				.all<{ id: string; name: string }>();
+			const names = new Map(connections.map((one) => [one.id, one.name]));
+			const findings: Told[] = told
+				.map((row) => ({
+					severity: row.severity,
+					title: row.title,
+					subject: row.subject,
+					connection: names.get(row.connection_id) ?? "",
+				}))
+				.sort((a, b) => Number(a.severity !== "critical") - Number(b.severity !== "critical"));
+			const eligible = await recipientsOf(db, id, "alert");
+			const recipients = Array.from(new Map(eligible.map((one) => [one.userId, one])).values());
+			const impact =
+				id === impactId && deps.credentialImpact
+					? await claimImpactNotices(
+							db,
+							deps.credentialImpact,
+							recipients.map(({ userId }) => userId),
+							now,
+						).catch(() => {
+							console.error("Credential impact alerts could not be claimed");
+							ours++;
+							return undefined;
+						})
 					: undefined;
-			},
-			async ({ userId }, outcome) => {
-				const noticed = noticesFor(userId);
-				if (!noticed.length) return;
-				const allowed = sendable.get(userId);
-				const attempted = noticed.filter((item) => allowed?.has(noticeKey(item)));
-				const withheld = noticed.filter((item) => !allowed?.has(noticeKey(item)));
-				if (attempted.length) await settleImpactDelivery(db, id, userId, attempted, now, outcome);
-				if (withheld.length) await settleImpactDelivery(db, id, userId, withheld, now, "failed");
-			},
-		);
-		sent += outcome.sent;
-		failed += outcome.failed;
-		ours += outcome.ours;
-		if (nobodyTookIt(outcome)) {
-			// The claim carries this run's time, so only what this run claimed is given back.
-			await db.$client.batch([
-				db.$client
-					.prepare(
-						"UPDATE finding SET notified_at = NULL WHERE organization_id = ?1 AND notified_at = ?2",
-					)
-					.bind(id, now),
-				db.$client
-					.prepare(
-						"UPDATE account_change SET notified_at = NULL WHERE organization_id = ?1 AND notified_at = ?2",
-					)
-					.bind(id, now),
-				db.$client
-					.prepare(
-						"DELETE FROM notification_log WHERE organization_id = ?1 AND kind = 'alert' AND sent_at = ?2",
-					)
-					.bind(id, now),
-			]);
+			if (!findings.length && !changes.length && !impact?.notices.length) continue;
+			const byRecipient = new Map<string, Set<string>>();
+			for (const row of impact?.claims ?? []) {
+				const selected = byRecipient.get(row.recipient_user_id) ?? new Set<string>();
+				selected.add(noticeKey(row));
+				byRecipient.set(row.recipient_user_id, selected);
+			}
+			const noticesFor = (userId: string) => {
+				const selected = byRecipient.get(userId);
+				return impact?.notices.filter((entry) => selected?.has(noticeKey(entry))) ?? [];
+			};
+			const sendable = new Map<string, Set<string>>();
+			workspaces++;
+			sending = true;
+			const outcome = await sendTo(
+				deps,
+				"alert",
+				workspace,
+				recipients,
+				async (links, recipient) => {
+					const noticed = noticesFor(recipient.userId);
+					const allowed =
+						impact?.bindingId && deps.credentialImpact && noticed.length
+							? await sendableImpactNotices(
+									db,
+									deps.credentialImpact,
+									impact.bindingId,
+									recipient,
+									noticed,
+								)
+							: new Set<string>();
+					sendable.set(recipient.userId, allowed);
+					const shown = [
+						...noticed.filter((item) => allowed.has(noticeKey(item))).map(({ finding }) => finding),
+						...findings,
+					];
+					return shown.length || changes.length
+						? alertEmail({ workspace: workspace.name, findings: shown, changes, links })
+						: undefined;
+				},
+				async ({ userId }, outcome) => {
+					const noticed = noticesFor(userId);
+					if (!noticed.length) return;
+					const allowed = sendable.get(userId);
+					const attempted = noticed.filter((item) => allowed?.has(noticeKey(item)));
+					const withheld = noticed.filter((item) => !allowed?.has(noticeKey(item)));
+					if (attempted.length) await settleImpactDelivery(db, id, userId, attempted, now, outcome);
+					if (withheld.length) await settleImpactDelivery(db, id, userId, withheld, now, "failed");
+				},
+			);
+			sent += outcome.sent;
+			failed += outcome.failed;
+			ours += outcome.ours;
+			if (nobodyTookIt(outcome)) await giveBack(id);
+		} catch (error) {
+			ours++;
+			console.error(
+				`notifications: alert ${error instanceof Error ? error.name : "failure"} workspace ${id}`,
+			);
+			if (!sending) {
+				await giveBack(id).catch(() => {
+					console.error(`notifications: claim not given back, workspace ${id}`);
+				});
+			}
 		}
 	}
 	return { workspaces, sent, failed, ours };
@@ -461,7 +476,7 @@ export async function digestNumbers(
 			.prepare(
 				`SELECT name, last_scan_outcome AS lastScanOutcome, traffic_outcome AS trafficOutcome,
 					tokens_outcome AS tokensOutcome, dnssec_outcome AS dnssecOutcome,
-					lockfiles_outcome AS lockfilesOutcome
+					lockfiles_outcome AS lockfilesOutcome, changes_outcome AS changesOutcome
 				FROM connection WHERE organization_id = ?1 ORDER BY name, id`,
 			)
 			.bind(workspaceId)
