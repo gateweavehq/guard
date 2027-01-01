@@ -494,6 +494,14 @@ describe("an assistant of an owner", () => {
 			await callAs(owner.client, "list_findings", { workspace: world.slug, kind: "spf" }),
 		);
 		expect(kind.findings).toHaveLength(1);
+		const anyCase = listed(
+			await callAs(owner.client, "list_findings", { workspace: world.slug, kind: "SPF" }),
+		);
+		expect(anyCase.findings).toHaveLength(1);
+		const byWords = listed(
+			await callAs(owner.client, "list_findings", { workspace: world.slug, q: "ACCOUNT main" }),
+		);
+		expect(byWords.total).toBe(5);
 		const byConnection = listed(
 			await callAs(owner.client, "list_findings", {
 				workspace: world.slug,

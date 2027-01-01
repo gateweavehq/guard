@@ -17,6 +17,7 @@ import { db } from "../auth";
 import { schema } from "../db";
 import { countNewFindings, findingsSeenAt, markFindingsSeen } from "../notifications/seen";
 import { appOrigin } from "../origin";
+import { holdsWords } from "../search-text";
 import { FILING_LEASE_MS, fileFinding } from "../track/filing";
 import { reportAfterChange } from "../track/report";
 import { remediationOf } from "./remediation";
@@ -48,6 +49,10 @@ export interface FindingsWindow {
 	limit?: number;
 	offset?: number;
 }
+
+/** A typed address without what a finding's site is written without. */
+const bareAddress = (word: string) =>
+	word.replace(/^(?:https?:\/\/)?(?:www\.)?/i, "").replace(/\/+$/, "") || word;
 
 /**
  * The workspace's findings, most severe first and then newest, for any member. Null when the
@@ -85,19 +90,13 @@ export async function findingsOf(
 		filters.severity ? eq(finding.severity, filters.severity) : undefined,
 		filters.source ? eq(finding.source, filters.source) : undefined,
 		window.connectionId ? eq(finding.connectionId, window.connectionId) : undefined,
-		window.kind ? eq(finding.kind, window.kind) : undefined,
+		window.kind ? sql`lower(${finding.kind}) = lower(${window.kind})` : undefined,
 		window.newOnly ? gt(finding.raisedAt, seenAt) : undefined,
-		// instr, not LIKE: D1 refuses a pattern over 50 bytes, and the text means itself, not % or _.
-		filters.q
-			? sql`(instr(lower(${finding.title}), lower(${filters.q})) > 0
-				or instr(lower(${finding.subject}), lower(${filters.q})) > 0
-				or instr(lower(${finding.kind}), lower(${filters.q})) > 0)`
-			: undefined,
 	);
 
 	// Every matching row, grouped below: a group can only be counted when all its members are
 	// read, and they are few enough for one read (the most a busy workspace raises is hundreds).
-	const [rows, connections, integration] = await Promise.all([
+	const [read, connections, integration] = await Promise.all([
 		db
 			.select({
 				id: finding.id,
@@ -146,6 +145,14 @@ export async function findingsOf(
 			.where(eq(trackIntegration.organizationId, workspaceId))
 			.get(),
 	]);
+
+	// The words are looked for here, where case and accents can be set aside in any alphabet.
+	const words = filters.q?.trim().split(/\s+/).map(bareAddress).join(" ");
+	const rows = words
+		? read.filter((row) =>
+				holdsWords(words, [row.title, row.subject, row.kind, row.connectionName]),
+			)
+		: read;
 
 	const views = rows.map(
 		({
