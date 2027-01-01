@@ -17,9 +17,7 @@ const DEFAULT_TITLE = "Invitation";
 
 export const Route = createFileRoute("/invite/")({
 	head: () => ({ meta: [{ title: `${DEFAULT_TITLE} · Gateweave Guard` }] }),
-	// A verification link that failed sends the browser back here with an error code.
 	validateSearch: v.object({
-		error: optionalOrDropped(v.string()),
 		flow: optionalOrDropped(v.string()),
 	}),
 	loader: () => getLegalLinks(),
@@ -70,7 +68,6 @@ function removeFragmentFromAddress(flow: string | undefined): void {
  */
 function FragmentInvitePage() {
 	const legal = Route.useLoaderData();
-	const { error } = Route.useSearch();
 	const [state, setState] = useState<State>({ status: "loading" });
 	const [retryCount, setRetryCount] = useState(0);
 	// The workspace is known only once the fragment's preview arrives, after the page has loaded.
@@ -205,7 +202,6 @@ function FragmentInvitePage() {
 			invitationId={state.invitationId}
 			preview={state.preview}
 			legal={legal}
-			linkError={error}
 			returnTo={returnToInvite(state.flow)}
 			handoffFailed={state.handoffFailed}
 			onFinished={() => clearPendingInvitation(state.flow)}

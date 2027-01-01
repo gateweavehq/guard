@@ -6,7 +6,14 @@ import { startGuard } from "./guard-worker";
 // runs must show none unless it sets its own. These read the HTML the server sends.
 
 const origin = "https://guard.test";
-const SIGN_IN_PAGES = ["/login", "/forgot-password", "/reset-password", "/invite", "/invite/none"];
+const SIGN_IN_PAGES = [
+	"/login",
+	"/forgot-password",
+	"/reset-password",
+	"/verify-email",
+	"/invite",
+	"/invite/none",
+];
 
 type Guard = Awaited<ReturnType<typeof startGuard>>;
 
