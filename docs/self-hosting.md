@@ -319,6 +319,11 @@ an address or anything from a request, and each carries a one-click unsubscribe 
 to learn the address from, and without it the emails have no button and no unsubscribe link. The
 sender and the domain are the ones above; nothing else needs setting up.
 
+Guard sends these only to a verified address. The Notifications page offers to verify one.
+
+A third email has no switch. When calls to a workspace's webhook address are given up, its owners are
+told once, and not again until a call arrives ([webhooks.md](webhooks.md)).
+
 If someone forgets a password on a server with no email, you hold the database and can make them a
 reset link, from the repository root. Find their `id` in this list. Don't paste an address someone
 sent you into a command, as it could run as part of it:

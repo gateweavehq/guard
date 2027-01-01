@@ -5,6 +5,8 @@ export interface NotificationsView {
 	digestEmail: boolean;
 	/** Where email goes: the address of the signed-in account. */
 	email: string;
+	/** Guard mails only a verified address. */
+	emailVerified: boolean;
 	/** Whether this server can send email at all. Switches still save when it cannot. */
 	emailConfigured: boolean;
 }
