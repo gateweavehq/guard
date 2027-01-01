@@ -779,6 +779,78 @@ describe("a dismissed finding whose lockfile is replaced", () => {
 	});
 });
 
+describe("an answer that leaves out the zones", () => {
+	const ACCOUNT_ONLY = insight("a1", "account_2fa_not_enforced", ACCOUNT_ID, "Low");
+	const ZONE_INSIGHTS = [
+		insight("i1", "dmarc", "example.com", "Critical"),
+		insight("i2", "hsts_not_enabled", "www.example.com", "Moderate"),
+	];
+
+	it("keeps findings about zones open, says so, and closes them once zones are seen", async () => {
+		const world = await startWorld();
+		try {
+			const token = cloudflareToken(1);
+			const account = world.upstream.addAccount(ACCOUNT_ID, token, [
+				...ZONE_INSIGHTS,
+				ACCOUNT_ONLY,
+				insight("a2", "access_policies", ACCOUNT_ID, "Low"),
+			]);
+			world.upstream.addZone(ACCOUNT_ID, "example.com");
+			const { connection, scan } = await world.connectCloudflare(ACCOUNT_ID, token);
+			expect(scan).toMatchObject({ outcome: "ok" });
+
+			// What a token without the zone permission gets: the account's own insights, and no error.
+			account.insights = [ACCOUNT_ONLY];
+			await world.scanDue([connection.id]);
+			const open = (rows: Awaited<ReturnType<typeof world.findingRows>>) =>
+				rows
+					.filter((row) => row.resolved_at === null)
+					.map((row) => row.kind)
+					.sort();
+			expect(open(await world.findingRows(connection.id))).toEqual([
+				"account_2fa_not_enforced",
+				"dmarc",
+				"hsts_not_enabled",
+			]);
+			expect((await world.connectionRow(connection.id))?.last_scan_outcome).toBe("zones_unseen");
+
+			// An insight about a zone is there again, so what is missing is gone.
+			account.insights = [ACCOUNT_ONLY, { ...insight("i3", "spf"), status: "resolved" as const }];
+			await world.scanDue([connection.id]);
+			expect(open(await world.findingRows(connection.id))).toEqual(["account_2fa_not_enforced"]);
+			expect((await world.connectionRow(connection.id))?.last_scan_outcome).toBe("ok");
+		} finally {
+			await world.dispose();
+		}
+	});
+
+	it("keeps them however often a token that lists no zone either is used, until dismissed", async () => {
+		const world = await startWorld();
+		try {
+			const token = cloudflareToken(1);
+			const account = world.upstream.addAccount(ACCOUNT_ID, token, ZONE_INSIGHTS);
+			world.upstream.addZone(ACCOUNT_ID, "example.com");
+			const { connection } = await world.connectCloudflare(ACCOUNT_ID, token);
+			account.insights = [];
+			account.zones = [];
+			for (let scans = 0; scans < 2; scans++) {
+				await world.scanDue([connection.id]);
+				const rows = await world.findingRows(connection.id);
+				const insights = rows.filter((row) => !row.kind.startsWith("dnssec"));
+				expect(insights.map((row) => row.resolved_at)).toEqual([null, null]);
+				expect((await world.connectionRow(connection.id))?.last_scan_outcome).toBe("zones_unseen");
+			}
+			for (const { id } of await world.findingRows(connection.id)) {
+				await world.changeFinding(world.owner, { action: "dismiss", id, reason: "Fixed" });
+			}
+			await world.scanDue([connection.id]);
+			expect((await world.connectionRow(connection.id))?.last_scan_outcome).toBe("ok");
+		} finally {
+			await world.dispose();
+		}
+	});
+});
+
 describe("scanning a repository", () => {
 	let world: World;
 	const token = githubToken(1);

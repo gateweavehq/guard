@@ -5,7 +5,16 @@ import { db } from "../auth";
 import { schema } from "../db";
 import { allowTrackFiling } from "../rate-limit";
 import { isSealer, sealerFor } from "../secrets";
-import { addLabel, createIssue, failureSentence, findLabel, getWorkspace } from "./api";
+import {
+	addLabel,
+	createIssue,
+	failureSentence,
+	findFiled,
+	findLabel,
+	getWorkspace,
+	mayHaveWorked,
+	UNCONFIRMED_FILING,
+} from "./api";
 import { type IssueFacts, issueDescription, issueTitle, issueUrl, priorityFor } from "./issue";
 import { trackKeyPlace } from "./key";
 import { TrackError, TrackSession } from "./mcp";
@@ -45,7 +54,9 @@ export interface FilingRequest {
  * it opens here and nowhere else.
  *
  * One issue per finding, however the clicks arrive: the finding is claimed in D1 with a
- * conditional update before Track is called, and let go if Track fails.
+ * conditional update before Track is called, and let go if Track fails. When Track was asked to make
+ * the issue and its answer was lost, the finding keeps the time of that try (`trackFiledAt` without a
+ * state), and the next click looks for the issue in Track before it makes one.
  */
 export async function fileFinding(request: FilingRequest): Promise<FilingResult> {
 	const { finding, connection, trackIntegration } = schema;
@@ -186,12 +197,17 @@ export async function fileFinding(request: FilingRequest): Promise<FilingResult>
 		}
 	}
 	const claim = claimedAt;
+	/** When an earlier try may have made the issue: its answer was lost, or its isolate stopped. */
+	const unconfirmedSince = claim ? row.trackFiledAt : null;
+	/** This request asked Track to make the issue, and has not heard that it did not. */
+	let asked = false;
 	/** Lets go of this request's claim, and no one else's: a later claim has another time. */
 	const release = async () => {
 		if (!claim) return;
+		const trackFiledAt = unconfirmedSince ?? (asked ? claim : null);
 		await db
 			.update(finding)
-			.set({ trackState: null, trackFiledAt: null, trackFiledBy: null })
+			.set({ trackState: null, trackFiledAt, trackFiledBy: null })
 			.where(
 				and(
 					eq(finding.id, findingId),
@@ -260,20 +276,43 @@ export async function fileFinding(request: FilingRequest): Promise<FilingResult>
 					connectionName: row.connectionName,
 					guardUrl: `${request.findingsUrl}#finding-${row.id}`,
 				};
-				issue = await createIssue(session, {
-					workspace: integration.workspaceSlug,
-					team: integration.teamKey,
-					title: issueTitle(facts),
-					description: issueDescription(facts),
-					priority: priorityFor(row.severity),
-					labels,
-				});
+				const title = issueTitle(facts);
+				const earlier =
+					unconfirmedSince &&
+					(await findFiled(session, {
+						workspace: integration.workspaceSlug,
+						findingId: row.id,
+						title,
+						since: unconfirmedSince,
+					}));
+				if (earlier) {
+					issue =
+						fix && !findLabel(earlier.labels, fix)
+							? await addLabel(session, {
+									workspace: integration.workspaceSlug,
+									key: earlier.key,
+									label: fix,
+								})
+							: earlier;
+				} else {
+					asked = true;
+					issue = await createIssue(session, {
+						workspace: integration.workspaceSlug,
+						team: integration.teamKey,
+						title,
+						description: issueDescription(facts),
+						priority: priorityFor(row.severity),
+						labels,
+					});
+				}
 			}
 		} catch (error) {
 			if (!(error instanceof TrackError)) throw error;
+			if (!mayHaveWorked(error)) asked = false;
 			await release();
 			await noted(error.failure);
-			return refuse(failureSentence(error, "file"), 502);
+			const unconfirmed = mayHaveWorked(error) && (asked || unconfirmedSince !== null);
+			return refuse(unconfirmed ? UNCONFIRMED_FILING : failureSentence(error, "file"), 502);
 		}
 		await noted("ok");
 

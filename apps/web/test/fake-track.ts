@@ -12,6 +12,7 @@ export interface FakeTrackIssue {
 	description: string;
 	priority: string | undefined;
 	labels: string[];
+	updatedAt: string;
 }
 
 interface FakeTrackWorkspace {
@@ -22,7 +23,7 @@ interface FakeTrackWorkspace {
 /**
  * Stands in for Gateweave Track's MCP server (`apps/web/src/server/mcp` there): Streamable HTTP,
  * stateless as Track's `createMcpHandler` is, answering `initialize`, `get_workspace`,
- * `create_issue` and `update_issue` as Track does, including the refusals a test needs. A key is
+ * `create_issue`, `update_issue` and `search_issues` as Track does, including the refusals a test needs. A key is
  * valid for one workspace, as an agent member's is. `startUpstreams` serves it at `track.test`.
  */
 export function startFakeTrack() {
@@ -62,6 +63,8 @@ export function startFakeTrack() {
 		issueOrigin: "https://track.test",
 		/** Answer `create_issue` with an HTTP error this many times first. */
 		failCreates: 0,
+		/** Make the issue, and answer `create_issue` with an HTTP error, this many times first. */
+		loseCreates: 0,
 		/** An admin set the agent to propose: what it asks for waits for a person. */
 		propose: false,
 		/** Answer in a JSON body instead of an event stream. */
@@ -146,9 +149,35 @@ export function startFakeTrack() {
 					description: typeof args.description === "string" ? args.description : "",
 					priority: typeof args.priority === "string" ? args.priority : undefined,
 					labels: Array.isArray(args.labels) ? args.labels.map(String) : [],
+					updatedAt: new Date().toISOString(),
 				};
 				issues.push(issue);
+				if (behaviour.loseCreates > 0) {
+					behaviour.loseCreates--;
+					return new Response("Bad gateway", { status: 502 });
+				}
 				return toolResult(id, issueView(issue, behaviour.propose));
+			}
+			case "search_issues": {
+				// Every word must start a word of the issue, as Track's search has it.
+				const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+				const asked = words(String(args.text));
+				const found = issues.filter((issue) => {
+					const held = words(`${issue.key} ${issue.title} ${issue.description}`);
+					return (
+						issue.workspace === slug &&
+						asked.every((word) => held.some((one) => one.startsWith(word)))
+					);
+				});
+				return toolResult(id, {
+					issues: found.map((issue) => ({
+						...issueView(issue, false),
+						updatedAt: issue.updatedAt,
+						archived: false,
+						intake: false,
+					})),
+					nextCursor: null,
+				});
 			}
 			case "update_issue": {
 				const issue = issues.find((candidate) => candidate.key === args.key);
@@ -363,7 +392,13 @@ export function startFakeTrack() {
 			calls.length = 0;
 			requests.length = 0;
 			counters.clear();
-			Object.assign(behaviour, { failCreates: 0, propose: false, json: false, holdCreate: null });
+			Object.assign(behaviour, {
+				failCreates: 0,
+				loseCreates: 0,
+				propose: false,
+				json: false,
+				holdCreate: null,
+			});
 		},
 		/** Revokes a key, as deleting its agent does. */
 		revoke(key: string) {

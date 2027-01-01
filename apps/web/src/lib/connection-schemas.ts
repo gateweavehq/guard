@@ -68,8 +68,9 @@ export interface ConnectionView {
 	addedAt: number;
 	lastScanAt: number | null;
 	/**
-	 * `ok`, a failure kind, `unreadable`, or `unrecorded` for a scan whose result could not be
-	 * saved. Null until the first scan finishes.
+	 * `ok`, a failure kind, `unreadable`, `unrecorded` for a scan whose result could not be saved, or
+	 * `zones_unseen` for one that worked but was sent nothing about the zones, whose findings stay
+	 * open. Null until the first scan finishes.
 	 */
 	lastScanOutcome: string | null;
 	nextScanAt: number;

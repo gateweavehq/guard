@@ -60,6 +60,8 @@ const TEXT = {
 		invalid_response: "The service answered in a way Guard does not understand.",
 		unreadable:
 			"Needs attention: Guard can no longer open the stored token, as when the server's SECRETS_KEY was replaced.",
+		zones_unseen:
+			"Needs attention: Cloudflare sent no insight about this account's zones, so open findings about them stay open. Dismiss the ones you have fixed. If there should be more, the token may lack a permission.",
 		unrecorded:
 			"The last scan ran, but what it found could not be saved. Guard tries again within the hour, and once a day if that fails too.",
 	} satisfies Record<string, string>,
@@ -115,6 +117,7 @@ const TEXT = {
 	scanDone: (found: string, added: string, resolved: string) =>
 		`Scan done: ${found} found, ${added} new, ${resolved} closed.`,
 	scanFailed: "The scan did not work. See the connection for why.",
+	scanZonesUnseen: "The scan ran, but saw nothing about the zones. See the connection for why.",
 	cloudflareScan: {
 		completed:
 			"Cloudflare scanned the account first, so fixes made since its last look are included.",
@@ -168,7 +171,13 @@ const TEXT = {
 	replaced: "Token replaced.",
 };
 
-const NEEDS_ATTENTION = new Set(["unauthorized", "forbidden", "not_found", "unreadable"]);
+const NEEDS_ATTENTION = new Set([
+	"unauthorized",
+	"forbidden",
+	"not_found",
+	"unreadable",
+	"zones_unseen",
+]);
 
 export const Route = createFileRoute("/$workspace/connections")({
 	head: () => ({ meta: [{ title: `${TEXT.title} · Gateweave Guard` }] }),
@@ -296,7 +305,12 @@ function ConnectionRow({
 				),
 				cloudflareScanNote(result.scan.cloudflareScan),
 			);
-		} else toast.error(TEXT.scanFailed, cloudflareScanNote(result.scan?.cloudflareScan));
+		} else {
+			toast.error(
+				result.scan?.outcome === "zones_unseen" ? TEXT.scanZonesUnseen : TEXT.scanFailed,
+				cloudflareScanNote(result.scan?.cloudflareScan),
+			);
+		}
 		await router.invalidate();
 	}
 

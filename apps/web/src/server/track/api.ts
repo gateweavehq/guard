@@ -3,7 +3,7 @@ import type { TrackPriority } from "./issue";
 import { TrackError, type TrackSession } from "./mcp";
 
 /**
- * The three tools of Track's MCP server Guard calls, with the parts of their answers it uses. The
+ * The four tools of Track's MCP server Guard calls, with the parts of their answers it uses. The
  * schemas are loose objects, as Track's own are, so a field added there later does not fail Guard.
  */
 
@@ -18,6 +18,20 @@ const IssueAnswer = v.looseObject({
 	url: v.string(),
 	labels: v.optional(v.array(v.string()), []),
 	proposed: v.optional(v.array(v.looseObject({ change: v.string() }))),
+});
+
+const SearchAnswer = v.looseObject({
+	issues: v.array(
+		v.looseObject({
+			key: v.pipe(v.string(), v.minLength(1)),
+			title: v.string(),
+			url: v.string(),
+			labels: v.optional(v.array(v.string()), []),
+			updatedAt: v.string(),
+			archived: v.optional(v.boolean(), false),
+			intake: v.optional(v.boolean(), false),
+		}),
+	),
 });
 
 export interface TrackWorkspace {
@@ -69,6 +83,34 @@ export async function createIssue(
 	return issueOf(answer);
 }
 
+/** How far Track's clock and Guard's may be apart. */
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * The issue an earlier try made without Guard hearing of it, or null. It has the finding's id in its
+ * link back to Guard, and the finding's title: an issue that only quotes the link has another one.
+ * One last touched before that try is from an earlier time the finding was filed.
+ */
+export async function findFiled(
+	session: TrackSession,
+	input: { workspace: string; findingId: string; title: string; since: Date },
+): Promise<(TrackIssue & { labels: string[] }) | null> {
+	const answer = await session.call(
+		"search_issues",
+		{ workspace: input.workspace, text: `finding-${input.findingId}`, limit: 50 },
+		SearchAnswer,
+	);
+	const from = input.since.getTime() - CLOCK_SKEW_MS;
+	const found = answer.issues.find(
+		(issue) =>
+			!issue.archived && issue.title === input.title && Date.parse(issue.updatedAt) >= from,
+	);
+	// One in intake waits for a person, as a proposal does.
+	return found
+		? { key: found.key, url: found.url, proposed: found.intake, labels: found.labels }
+		: null;
+}
+
 export async function addLabel(
 	session: TrackSession,
 	input: { workspace: string; key: string; label: string },
@@ -107,6 +149,14 @@ export function failureSentence(error: TrackError, doing: "check" | "file"): str
 			return `Track said: ${error.message}`;
 	}
 }
+
+/** Whether a `create_issue` that failed this way may have made the issue all the same. */
+export const mayHaveWorked = (error: TrackError): boolean =>
+	error.failure === "unreachable" || error.failure === "invalid_response";
+
+/** What to say when Track was asked to make the issue and what it answered is not known. */
+export const UNCONFIRMED_FILING =
+	"Track did not confirm the issue, so it may be there already. Click again in a minute: Guard then looks for it in Track before it files anything.";
 
 export type Checked<T> = { ok: true; value: T } | { ok: false; error: string; outcome: string };
 

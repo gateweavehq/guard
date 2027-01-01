@@ -439,7 +439,8 @@ describe("filing a finding in Track", () => {
 		world.upstream.track.behaviour.failCreates = 1;
 		const failed = await world.changeFinding(world.owner, { action: "file", id: finding.id });
 		expect(failed.status).toBe(502);
-		expect(failed.body.error).toMatch(/could not be reached.*nothing was filed/);
+		// An error from Track does not say whether the issue was made.
+		expect(failed.body.error).toMatch(/may be there already/);
 		expect(await world.findingTrack(finding.id)).toMatchObject({
 			track_state: null,
 			track_issue_key: null,
@@ -572,6 +573,88 @@ describe("filing a finding in Track", () => {
 		expect(real.status).toBe(404);
 		expect(real.body).toEqual(missing.body);
 		expect(world.upstream.track.calls).toHaveLength(calls);
+	});
+});
+
+describe("an issue whose answer from Track was lost", () => {
+	let world: World;
+	beforeAll(async () => {
+		world = await startFiling();
+	});
+	afterAll(async () => {
+		await world?.dispose();
+	});
+	beforeEach(async () => {
+		const track = world.upstream.track;
+		track.reset();
+		track.addWorkspace(
+			"acme",
+			KEY,
+			[
+				{ key: "DEMO", name: "Guard" },
+				{ key: "OPS", name: "Operations" },
+			],
+			["security", "agent"],
+		);
+		await world.guard.db
+			.prepare(
+				"UPDATE finding SET track_state = NULL, track_issue_key = NULL, track_issue_url = NULL, track_filed_at = NULL, track_filed_by = NULL, fix_requested_at = NULL, resolved_at = NULL, dismissed_at = NULL",
+			)
+			.run();
+		await world.guard.db.prepare("DELETE FROM track_integration").run();
+		const saved = await world.changeTrack(world.owner, form({ fixLabel: "agent" }));
+		expect(saved.status, saved.text).toBe(200);
+		track.calls.length = 0;
+		track.requests.length = 0;
+	});
+
+	it("finds the issue whose answer was lost, rather than file it twice", async () => {
+		const finding = await findingOf(world, "GHSA-lodash");
+		const track = world.upstream.track;
+		// From an earlier time the finding was filed, and one that only quotes its link.
+		const old = {
+			workspace: "acme",
+			team: "DEMO",
+			title: `${finding.title} (${finding.subject})`,
+			description: `https://guard.test/ws/findings#finding-${finding.id}`,
+			priority: undefined,
+			labels: [],
+		};
+		track.issues.push(
+			{ ...old, key: "DEMO-90", updatedAt: new Date(Date.now() - 86_400_000).toISOString() },
+			{ ...old, key: "DEMO-91", title: "A question", updatedAt: new Date().toISOString() },
+		);
+		track.behaviour.loseCreates = 1;
+		const lost = await world.changeFinding(world.owner, { action: "file", id: finding.id });
+		expect(lost.status).toBe(502);
+		expect(lost.body.error).toMatch(/may be there already/);
+		expect(lost.body.error).not.toMatch(/nothing was filed/);
+
+		const again = await world.changeFinding(world.owner, { action: "ask-fix", id: finding.id });
+		expect(again.status, JSON.stringify(again.body)).toBe(200);
+		expect(again.body.track).toMatchObject({ state: "filed", key: "DEMO-1", fixRequested: true });
+		expect(created(world)).toHaveLength(1);
+		expect(updated(world).map(({ args }) => [args.key, args.add_labels])).toEqual([
+			["DEMO-1", ["agent"]],
+		]);
+		expect(await world.findingTrack(finding.id)).toMatchObject({
+			track_state: "filed",
+			track_issue_key: "DEMO-1",
+		});
+	});
+
+	it("still looks for a lost issue after a try that did not reach Track", async () => {
+		const finding = await findingOf(world, "hsts_not_enabled");
+		const track = world.upstream.track;
+		track.behaviour.loseCreates = 1;
+		await world.changeFinding(world.owner, { action: "file", id: finding.id });
+		track.revoke(KEY);
+		const refused = await world.changeFinding(world.owner, { action: "file", id: finding.id });
+		expect(refused.body.error).toMatch(/revoked/);
+		track.addWorkspace("acme", KEY, [{ key: "DEMO", name: "Guard" }], ["security", "agent"]);
+		const found = await world.changeFinding(world.owner, { action: "file", id: finding.id });
+		expect(found.body.track).toMatchObject({ state: "filed", key: "DEMO-1" });
+		expect(track.issues).toHaveLength(1);
 	});
 });
 

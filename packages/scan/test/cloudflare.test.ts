@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { dashboardUrl, listInsights } from "../src/cloudflare";
 import { UpstreamError } from "../src/errors";
 import { fakeFetch, json } from "./fake-fetch";
@@ -158,6 +158,40 @@ describe("listInsights", () => {
 			retryable: true,
 		});
 	});
+
+	it.each(["the answer", "the rest of its body"])(
+		"gives up on a Cloudflare that never sends %s, as unavailable",
+		async (what) => {
+			const limits: number[] = [];
+			const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+				limits.push(ms);
+				const soon = new AbortController();
+				setTimeout(() => soon.abort(new DOMException("Timed out", "TimeoutError")), 20);
+				return soon.signal;
+			});
+			const silent = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+				const never = new Promise<never>((_, reject) => {
+					init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+				});
+				if (what === "the answer") return never;
+				return new Response(
+					new ReadableStream({ start: (body) => void never.catch((why) => body.error(why)) }),
+				);
+			}) as typeof globalThis.fetch;
+			try {
+				// A caller's own signal, which hasn't fired, doesn't take the limit away.
+				const error = await listInsights(
+					{ accountId: ACCOUNT, token: TOKEN },
+					{ fetch: silent, signal: new AbortController().signal },
+				).catch((caught: unknown) => caught);
+				expect(error).toBeInstanceOf(UpstreamError);
+				expect((error as UpstreamError).failure).toBe("unavailable");
+				expect(limits).toEqual([30_000]);
+			} finally {
+				timeout.mockRestore();
+			}
+		},
+	);
 
 	it("does not trust an answer that does not say it succeeded", async () => {
 		const { fetch } = fakeFetch(() =>

@@ -13,6 +13,13 @@ export interface FetchOptions {
 	apiUrls?: Partial<Record<UpstreamService, string>>;
 }
 
+/**
+ * How long one request may take, its body included, before the service counts as unavailable. Long,
+ * as a scan runs in the background and some answers are slow to make, but never without an end: the
+ * hourly run reads one connection after another.
+ */
+export const REQUEST_TIMEOUT_MS = 30_000;
+
 /** The base address of a service's API, without a trailing slash. */
 export function apiBase(options: FetchOptions, service: UpstreamService, fallback: string): string {
 	return (options.apiUrls?.[service] || fallback).replace(/\/+$/, "");
@@ -51,9 +58,11 @@ export async function send(
 	classify?: (response: Response) => UpstreamError | null,
 ): Promise<Response> {
 	const fetcher = options.fetch ?? fetch;
+	const limit = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+	const signal = options.signal ? AbortSignal.any([options.signal, limit]) : limit;
 	let response: Response;
 	try {
-		response = await fetcher(url, { ...init, signal: options.signal });
+		response = await fetcher(url, { ...init, signal });
 	} catch (error) {
 		if (options.signal?.aborted) throw error;
 		throw new UpstreamError(service, "unavailable", `${service} could not be reached`, {
@@ -85,6 +94,14 @@ export async function readJson<T>(
 	try {
 		body = await response.json();
 	} catch (error) {
+		// Only a body that isn't JSON is a wrong answer. One that stopped on the way, or took too
+		// long, is an outage, which is tried again sooner.
+		if (!(error instanceof SyntaxError)) {
+			throw new UpstreamError(service, "unavailable", `${service} did not finish its answer`, {
+				status: response.status,
+				cause: error,
+			});
+		}
 		throw new UpstreamError(
 			service,
 			"invalid_response",
