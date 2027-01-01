@@ -47,6 +47,12 @@ export interface NotifyDeps {
 /** Workspaces one run handles. The rest wait for the next hour: each is a few queries and sends. */
 const WORKSPACES_PER_RUN = 200;
 
+/**
+ * Weekly summaries one run makes. Each asks D1 about ten times, of the 1,000 queries an invocation
+ * has for all of the hourly run. The rest go with the next hours' runs of the same Monday.
+ */
+export const DIGESTS_PER_RUN = 20;
+
 /** Findings that make an alert: open, not dismissed, serious, raised since they were last told. */
 const PENDING = `source <> 'credential-incident' AND resolved_at IS NULL AND dismissed_at IS NULL AND severity IN ('critical', 'high')
 	AND (notified_at IS NULL OR notified_at < raised_at)`;
@@ -482,13 +488,36 @@ export async function sendDigests(
 	const { db, mailer } = deps;
 	if (!mailer || !digestIsDue(time)) return { workspaces: 0, sent: 0, failed: 0, ours: 0 };
 	const week = isoWeek(time);
-	const { results } = await db.$client
-		.prepare("SELECT DISTINCT organization_id FROM connection ORDER BY organization_id")
+	const { results: waiting } = await db.$client
+		.prepare(
+			`SELECT DISTINCT organization_id FROM connection WHERE NOT EXISTS (
+				SELECT 1 FROM notification_log WHERE notification_log.organization_id = connection.organization_id
+					AND kind = 'digest' AND period = ?1
+			) ORDER BY organization_id`,
+		)
+		.bind(week)
 		.all<{ organization_id: string }>();
+	// Each hour starts further on, so that summaries given back (nobody took them) cannot keep the
+	// same places and hold up those behind.
+	const from =
+		waiting.length > DIGESTS_PER_RUN
+			? (new Date(time).getUTCHours() * DIGESTS_PER_RUN) % waiting.length
+			: 0;
+	const results = [...waiting.slice(from), ...waiting.slice(0, from)].slice(0, DIGESTS_PER_RUN);
+	if (waiting.length > results.length) {
+		console.warn(`digests: ${waiting.length} were waiting, ${results.length} were taken`);
+	}
 	let workspaces = 0;
 	let sent = 0;
 	let failed = 0;
 	let ours = 0;
+	const release = (id: string) =>
+		db.$client
+			.prepare(
+				"DELETE FROM notification_log WHERE organization_id = ?1 AND kind = 'digest' AND period = ?2",
+			)
+			.bind(id, week)
+			.run();
 	for (const { organization_id: id } of results) {
 		const claim = await db.$client
 			.prepare(
@@ -498,25 +527,25 @@ export async function sendDigests(
 			.bind(id, week, time)
 			.run();
 		if (claim.meta.changes === 0) continue;
-		const workspace = await workspaceOf(db, id);
-		if (!workspace) continue;
-		const recipients = await recipientsOf(db, id, "digest");
-		if (recipients.length === 0) continue;
-		const { numbers, newest, unchecked } = await digestNumbers(db, id, time);
-		workspaces++;
-		const outcome = await sendTo(deps, "digest", workspace, recipients, (links) =>
-			digestEmail({ workspace: workspace.name, numbers, newest, unchecked, links }),
-		);
-		sent += outcome.sent;
-		failed += outcome.failed;
-		ours += outcome.ours;
-		if (nobodyTookIt(outcome)) {
-			await db.$client
-				.prepare(
-					"DELETE FROM notification_log WHERE organization_id = ?1 AND kind = 'digest' AND period = ?2",
-				)
-				.bind(id, week)
-				.run();
+		try {
+			const workspace = await workspaceOf(db, id);
+			if (!workspace) continue;
+			const recipients = await recipientsOf(db, id, "digest");
+			if (recipients.length === 0) continue;
+			const { numbers, newest, unchecked } = await digestNumbers(db, id, time);
+			workspaces++;
+			const outcome = await sendTo(deps, "digest", workspace, recipients, (links) =>
+				digestEmail({ workspace: workspace.name, numbers, newest, unchecked, links }),
+			);
+			sent += outcome.sent;
+			failed += outcome.failed;
+			ours += outcome.ours;
+			if (nobodyTookIt(outcome)) await release(id);
+		} catch (error) {
+			// Nothing was sent (`sendTo` throws nothing), so the week is not taken. The others go on.
+			console.error(`digests: ${error instanceof Error ? error.name : "failure"}`);
+			ours++;
+			await release(id).catch(() => undefined);
 		}
 	}
 	return { workspaces, sent, failed, ours };

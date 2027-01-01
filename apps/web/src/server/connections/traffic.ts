@@ -352,6 +352,8 @@ export async function readConnectionTraffic(
 		return { outcome, findings: [], held, retry: retryable(outcome), statements: [], zones: null };
 	}
 	const zones = listed.filter((zone) => zone.status === "active");
+	const listedSet = new Set(zones.map((zone) => zone.id));
+	const listedIds = JSON.stringify([...listedSet]);
 
 	const { results: knownZones } = await db.$client
 		.prepare("SELECT zone_id, first_day, last_day FROM traffic_zone WHERE connection_id = ?1")
@@ -363,10 +365,11 @@ export async function readConnectionTraffic(
 		.prepare(
 			`SELECT zone_id, day,
 				SUM(CASE WHEN action IN (${MITIGATED_SQL}) THEN count ELSE 0 END) AS mitigated
-			FROM traffic_count WHERE connection_id = ?1 AND dimension = 'action' AND day >= ?2
+			FROM traffic_count WHERE connection_id = ?1
+				AND zone_id IN (SELECT value FROM json_each(?3)) AND dimension = 'action' AND day >= ?2
 			GROUP BY zone_id, day`,
 		)
-		.bind(connection.id, oldest)
+		.bind(connection.id, oldest, listedIds)
 		.all<{ zone_id: string; day: string; mitigated: number }>();
 	/** zone id to day to mitigated requests, for the days that hold anything. */
 	const mitigated = new Map<string, Map<string, number>>();
@@ -557,19 +560,24 @@ export async function readConnectionTraffic(
 			failure,
 		};
 	});
-	const listedIds = JSON.stringify(zones.map((zone) => zone.id));
-	// A zone that is gone from the account, or not active, takes its counts with it.
+	// A zone that is gone from the account, or not active, takes its counts with it. Both deletes
+	// name their zones, so that D1 seeks them in the primary key and does not read every count the
+	// connection has.
+	const gone = knownZones.map((row) => row.zone_id).filter((id) => !listedSet.has(id));
+	if (gone.length > 0) {
+		statements.push(
+			prepare(
+				"DELETE FROM traffic_count WHERE connection_id = ?1 AND zone_id IN (SELECT value FROM json_each(?2))",
+			).bind(connection.id, JSON.stringify(gone)),
+			prepare(
+				"DELETE FROM traffic_zone WHERE connection_id = ?1 AND zone_id IN (SELECT value FROM json_each(?2))",
+			).bind(connection.id, JSON.stringify(gone)),
+		);
+	}
 	statements.push(
 		prepare(
-			"DELETE FROM traffic_count WHERE connection_id = ?1 AND zone_id NOT IN (SELECT value FROM json_each(?2))",
-		).bind(connection.id, listedIds),
-		prepare(
-			"DELETE FROM traffic_zone WHERE connection_id = ?1 AND zone_id NOT IN (SELECT value FROM json_each(?2))",
-		).bind(connection.id, listedIds),
-		prepare("DELETE FROM traffic_count WHERE connection_id = ?1 AND day < ?2").bind(
-			connection.id,
-			addDays(today, -KEPT_TRAFFIC_DAYS),
-		),
+			"DELETE FROM traffic_count WHERE connection_id = ?1 AND zone_id IN (SELECT value FROM json_each(?2)) AND day < ?3",
+		).bind(connection.id, listedIds, addDays(today, -KEPT_TRAFFIC_DAYS)),
 	);
 	const upsertZones = prepare(
 		`INSERT INTO traffic_zone (connection_id, organization_id, zone_id, name, plan, first_day, last_day, last_failure, seen_at)

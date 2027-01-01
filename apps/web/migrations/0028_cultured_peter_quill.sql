@@ -1,0 +1,1 @@
+CREATE INDEX `traffic_count_org_dimension_idx` ON `traffic_count` (`organization_id`,`dimension`,`day`);

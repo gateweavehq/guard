@@ -26,6 +26,7 @@ import {
 	type PresentFinding,
 } from "./findings";
 import { type ProtectionRead, readConnectionProtection, unstoredProtection } from "./protection";
+import { countingQueries } from "./query-count";
 import {
 	afterCheck,
 	askSites,
@@ -106,6 +107,12 @@ export const SCAN_LEASE_MS = 10 * 60 * 1000;
  */
 export const SCANS_PER_RUN = 40;
 export const SCAN_BUDGET_MS = 5 * 60 * 1000;
+/**
+ * No new scan starts once a run has asked D1 this often. An invocation has 1,000 queries, and the
+ * reports, alerts, summaries and webhooks of the same run need their share after the scans. Forty
+ * small connections fit; larger ones are fewer to a run.
+ */
+export const SCAN_QUERY_BUDGET = 700;
 /** Findings written by one statement, which D1 binds as one JSON value. */
 const FINDINGS_PER_STATEMENT = 100;
 const IDS_PER_STATEMENT = 500;
@@ -846,7 +853,7 @@ async function apply(
 
 /**
  * The hourly run: scans the connections whose time has come, one after another, oldest first, until
- * `SCANS_PER_RUN` or `SCAN_BUDGET_MS`. The rest wait for the next hour, and are logged. One whose
+ * `SCANS_PER_RUN`, `SCAN_BUDGET_MS` or `SCAN_QUERY_BUDGET`. The rest wait for the next hour, and are logged. One whose
  * last scan never finished goes behind the others, so that it cannot hold them up every hour. A
  * connection another scan holds is left to it.
  */
@@ -865,11 +872,12 @@ export async function scanDue(deps: ScanDeps, now = Date.now()): Promise<ScansDo
 	let failed = 0;
 	let worked = 0;
 	let ours = 0;
+	const counted = countingQueries(deps.db);
 	for (const { id } of results) {
-		if (Date.now() - started >= SCAN_BUDGET_MS) break;
+		if (Date.now() - started >= SCAN_BUDGET_MS || counted.asked() >= SCAN_QUERY_BUDGET) break;
 		taken++;
 		try {
-			const run = await runScan(deps, id, { onlyDue: true, now });
+			const run = await runScan({ ...deps, db: counted.db }, id, { onlyDue: true, now });
 			if (run.state === "held") continue;
 			if (run.state === "unrecorded") {
 				ours++;
