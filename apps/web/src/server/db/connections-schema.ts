@@ -418,6 +418,7 @@ export const trafficCount = sqliteTable(
 			],
 		}),
 		index("traffic_count_org_idx").on(table.organizationId, table.zoneId, table.day),
+		index("traffic_count_org_dimension_idx").on(table.organizationId, table.dimension, table.day),
 		check(
 			"traffic_count_dimension",
 			sql`${table.dimension} IN ('action', 'country', 'host', 'rule')`,

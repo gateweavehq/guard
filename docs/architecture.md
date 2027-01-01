@@ -125,8 +125,9 @@ Findings screens, and the schemas both agree on are in `apps/web/src/lib/connect
   which can only point at `dash.cloudflare.com`, or the advisory on osv.dev. Removing a connection
   deletes its token, findings and scans at once, by foreign-key cascade.
 - **Scans without a Queue.** The hourly Cron Trigger (`0 * * * *`) scans the connections whose
-  `next_scan_at` has passed, oldest first, one after another, until it has taken 40 or run for five
-  minutes, and logs how many waited. A connection whose last scan never finished goes behind the
+  `next_scan_at` has passed, oldest first, one after another, until it has taken 40, run for five
+  minutes or asked D1 700 queries (an invocation has 1,000, and what is sent after the scans needs
+  its share), and logs how many waited. A connection whose last scan never finished goes behind the
   others, and while there is one the run sends what waits before it scans. Each scan sets
   the next scan a day ahead (an hour ahead after a failure that passes with time). "Scan now" runs
   the scan inside the request, for admins, at most once in five minutes per connection (the
@@ -494,7 +495,9 @@ Findings reach people three ways, and the first needs nothing set up.
   on.
 - **A weekly summary.** The first hourly run on Monday from 08:00 UTC sends it, once per workspace
   per ISO week, so a missed 08:00 run is made up by the next hour's: `notification_log` is keyed by workspace, kind and week (`2026-W47`), and the row is claimed
-  before anything is sent, so a retried or repeated run finds the week taken. It says what is open
+  before anything is sent, so a retried or repeated run finds the week taken; a summary that could
+  not be made gives its claim back. One run makes at most 20, since each costs about ten of the
+  invocation's D1 queries, and the next hour's run goes on with the rest. It says what is open
   by severity, what was raised and resolved in the last seven days, the newest findings, and the
   last seven complete UTC days of WAF traffic as stopped (`block`, `connectionClose`) and challenged
   totals, left out when no zone has been read that far. A workspace with no connection is skipped.
