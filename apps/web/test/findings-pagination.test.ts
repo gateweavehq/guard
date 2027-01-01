@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cloudflareToken, startWorld, type World } from "./connections-world";
 import { ACCOUNT_ID } from "./upstreams";
 
-const ROWS = 501;
+const ROWS = 51;
 
 async function seedFindings(world: World, connectionId: string) {
 	const statements = [];
@@ -42,10 +42,10 @@ describe("paging findings", () => {
 		await world?.dispose();
 	});
 
-	it("reaches findings past the first 500", async () => {
+	it("reaches findings past the first 50, a page at a time", async () => {
 		const first = (await world.findings()).body;
 		expect(first.total).toBe(ROWS);
-		expect(first.groups.flatMap((one) => one.members)).toHaveLength(500);
+		expect(first.groups.flatMap((one) => one.members)).toHaveLength(50);
 		expect(
 			first.groups.flatMap((one) => one.members).some((finding) => finding.title === "Finding 0"),
 		).toBe(false);
@@ -58,7 +58,7 @@ describe("paging findings", () => {
 
 		const firstPage = await world.page(`/${world.slug}/findings`);
 		expect(firstPage.status).toBe(200);
-		expect(firstPage.text).toContain("Showing 1–500 of 501");
+		expect(firstPage.text).toContain("Showing 1–50 of 51");
 		expect(firstPage.text).toContain("Next");
 
 		const filteredPage = await world.page(`/${world.slug}/findings?severity=low`);
@@ -68,7 +68,7 @@ describe("paging findings", () => {
 
 		const secondPage = await world.page(`/${world.slug}/findings?page=2`);
 		expect(secondPage.status).toBe(200);
-		expect(secondPage.text).toContain("Showing 501–501 of 501");
+		expect(secondPage.text).toContain("Showing 51–51 of 51");
 		expect(secondPage.text).toContain("Finding 0");
 		expect(secondPage.text).toContain("Previous");
 		expect(secondPage.text).toContain("Page 2");
@@ -96,11 +96,11 @@ describe("paging findings", () => {
 		const normalized = (await world.findings("severity=low&page=2")).body;
 		expect(normalized.total).toBe(ROWS - 1);
 		expect(normalized.page).toBe(1);
-		expect(normalized.groups.flatMap((one) => one.members)).toHaveLength(500);
+		expect(normalized.groups.flatMap((one) => one.members)).toHaveLength(50);
 
 		const page = await world.page(`/${world.slug}/findings?severity=low&page=2`);
 		expect(page.status).toBe(200);
-		expect(page.text).toContain("500 found.");
+		expect(page.text).toContain("50 found.");
 		expect(page.text).not.toContain("No findings match.");
 		expect(page.text).not.toContain("Page 2");
 	});
