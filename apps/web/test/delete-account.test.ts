@@ -352,21 +352,8 @@ describe("a workspace keeps an owner", () => {
 		await setRole(other.id, "co-owner,admin");
 		await expect(remove(owner.id)).rejects.toThrow(/keep an owner/);
 
-		const member = await guard.db
-			.prepare("SELECT id FROM member WHERE user_id = ?")
-			.bind(other.id)
-			.first<{ id: string }>();
-		const promoted = await authApi("/organization/update-member-role", {
-			client,
-			cookie: owner.cookie,
-			body: { memberId: member?.id, organizationId: workspaceId, role: ["owner", "admin"] },
-		});
-		expect(promoted.status).toBe(200);
-		const { role } = (await guard.db
-			.prepare("SELECT role FROM member WHERE user_id = ?")
-			.bind(other.id)
-			.first<{ role: string }>()) ?? { role: "" };
-		expect(role).toBe("owner,admin");
+		// A row kept from before several roles were refused.
+		await setRole(other.id, "owner,admin");
 
 		// So the plain owner is not the only one, and can go.
 		const gone = await authApi("/account/delete", {

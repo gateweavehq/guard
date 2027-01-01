@@ -48,6 +48,16 @@ export interface FilingRequest {
 	fetcher?: typeof fetch;
 }
 
+/** Whether the stored issue address is in the workspace Guard is connected to now. */
+function isFiledIn(url: string | null, integration: { address: string; workspaceSlug: string }) {
+	if (!url || !URL.canParse(url)) return false;
+	const { origin, pathname } = new URL(url);
+	const slug = decodeURIComponent(pathname.split("/")[1] ?? "");
+	return (
+		origin === integration.address && slug.toLowerCase() === integration.workspaceSlug.toLowerCase()
+	);
+}
+
 /**
  * Files a finding in Track as one issue, and, when `askFix`, labels it so that Agents' trigger takes
  * it from there. Guard sends Track the finding's own facts (`issue.ts`) and the agent's key, which
@@ -130,11 +140,20 @@ export async function fileFinding(request: FilingRequest): Promise<FilingResult>
 				)
 			: { ok: true, link: link() };
 	}
+	// Already filed and nothing to add: say where it is, whether the finding is still open or not.
+	if (row.trackState === "filed" && (!askFix || row.fixRequestedAt)) {
+		return { ok: true, link: link() };
+	}
 	// A `filing` row is someone else's claim, or one nobody finished; the claim below tells which.
-	if (row.trackState === "filed") {
-		if (!askFix || row.fixRequestedAt) return { ok: true, link: link() };
-	} else if (row.resolvedAt || row.dismissedAt) {
+	if (row.resolvedAt || row.dismissedAt) {
 		return refuse("That finding isn't open any more.", 409);
+	}
+	// The same key names another issue at another address or workspace.
+	if (row.trackState === "filed" && !isFiledIn(row.trackIssueUrl, integration)) {
+		return refuse(
+			"This finding's issue is not in the Track workspace connected now, but in another Track workspace or address. Open the issue to ask for the fix there.",
+			409,
+		);
 	}
 
 	if (!(await allowTrackFiling(workspaceId))) {

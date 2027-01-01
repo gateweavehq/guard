@@ -827,6 +827,38 @@ describe("asking Agents for a fix, through a label", () => {
 		expect(world.upstream.track.issues[0]?.labels).toEqual(["security"]);
 	});
 
+	it.each(["dismissed_at", "resolved_at"])(
+		"asks for no fix on a filed finding with %s set",
+		async (column) => {
+			const finding = await findingOf(world, "GHSA-lodash");
+			await world.changeFinding(world.owner, { action: "file", id: finding.id });
+			const set = (value: number | null) =>
+				world.guard.db
+					.prepare(`UPDATE finding SET ${column} = ?1 WHERE id = ?2`)
+					.bind(value, finding.id)
+					.run();
+			await set(1);
+			const asked = await world.changeFinding(world.owner, { action: "ask-fix", id: finding.id });
+			await set(null);
+			expect(asked.status).toBe(409);
+			expect(asked.body.error).toMatch(/isn't open/);
+			expect(updated(world)).toHaveLength(0);
+		},
+	);
+
+	it("asks for no fix on an issue filed in another Track workspace", async () => {
+		const finding = await findingOf(world, "GHSA-lodash");
+		await world.changeFinding(world.owner, { action: "file", id: finding.id });
+		await world.guard.db
+			.prepare("UPDATE finding SET track_issue_url = ?1 WHERE id = ?2")
+			.bind(`${TRACK}/other/issue/DEMO-1`, finding.id)
+			.run();
+		const asked = await world.changeFinding(world.owner, { action: "ask-fix", id: finding.id });
+		expect(asked.status).toBe(409);
+		expect(asked.body.error).toMatch(/another Track workspace/);
+		expect(updated(world)).toHaveLength(0);
+	});
+
 	it("says when the label has gone from Track, and files nothing", async () => {
 		world.upstream.track.addWorkspace("acme", KEY, [{ key: "DEMO", name: "Guard" }], ["security"]);
 		const finding = await findingOf(world, "GHSA-lodash");
