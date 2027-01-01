@@ -1,5 +1,6 @@
 import { utcDay } from "@gateweave/guard-scan";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { formatUtcDay } from "../src/lib/dates";
 import { createWorkspace } from "./accounts";
 import { cloudflareToken, origin, startWorld, type World } from "./connections-world";
 import type { FakeDay, FakeZone } from "./upstreams";
@@ -437,8 +438,7 @@ describe("the server error finding", () => {
 		]);
 		expect(findings.find((one) => one.subject === shop.name)).toMatchObject({
 			fingerprint: `traffic:${account}:edge_5xx:${shop.id}`,
-			title:
-				"3.5% of visitor requests to shop.example ended in a server error yesterday: 350 of 10,000, mostly 502",
+			title: `3.5% of visitor requests to shop.example ended in a server error on ${formatUtcDay(day(1))}: 350 of 10,000, mostly 502`,
 			url: `https://dash.cloudflare.com/${account}/shop.example/analytics/traffic`,
 		});
 		expect(findings.find((one) => one.subject === "high.example")?.title).toContain("6.0%");
@@ -546,7 +546,7 @@ describe("server errors on names without a DNS record", () => {
 		const [found] = await errorsOf(connection.id);
 		// The wildcard gives the three names a server: all 377 errors are the site's.
 		expect(found?.title).toBe(
-			`12.7% of visitor requests to ${zone.name} ended in a server error yesterday: 377 of 2,973, mostly 530`,
+			`12.7% of visitor requests to ${zone.name} ended in a server error on ${formatUtcDay(day(1))}: 377 of 2,973, mostly 530`,
 		);
 	});
 
@@ -555,7 +555,7 @@ describe("server errors on names without a DNS record", () => {
 		const { connection } = await connect();
 		const [found] = await errorsOf(connection.id);
 		expect(found?.title).toBe(
-			`4.4% of visitor requests to ${zone.name} ended in a server error yesterday: 120 of 2,716, mostly 502`,
+			`4.4% of visitor requests to ${zone.name} ended in a server error on ${formatUtcDay(day(1))}: 120 of 2,716, mostly 502`,
 		);
 	});
 
@@ -578,7 +578,7 @@ describe("server errors on names without a DNS record", () => {
 			const { connection } = await connect();
 			const [found] = await errorsOf(connection.id);
 			expect(found?.title).toBe(
-				`8.2% of visitor requests to ${zone.name} ended in a server error yesterday: 241 of 2,957, mostly 530`,
+				`8.2% of visitor requests to ${zone.name} ended in a server error on ${formatUtcDay(day(1))}: 241 of 2,957, mostly 530`,
 			);
 		} finally {
 			world.upstream.publicDns.names = null;
@@ -590,7 +590,7 @@ describe("server errors on names without a DNS record", () => {
 		const { connection } = await connect();
 		const [found] = await errorsOf(connection.id);
 		expect(found?.title).toBe(
-			`8.6% of visitor requests to ${zone.name} ended in a server error yesterday: 257 of 2,973, mostly 530`,
+			`8.6% of visitor requests to ${zone.name} ended in a server error on ${formatUtcDay(day(1))}: 257 of 2,973, mostly 530`,
 		);
 	});
 });
@@ -631,7 +631,7 @@ describe("the spike finding", () => {
 		expect(found?.subject).toBe("shop.example");
 		expect(found?.title).toContain("shop.example");
 		expect(found?.title).toContain("10 times");
-		expect(found?.title).toContain("1,000 yesterday");
+		expect(found?.title).toContain(`1,000 on ${formatUtcDay(day(1))}`);
 		expect(found?.title).toContain("median of 100");
 		expect(found?.url).toBe(
 			`https://dash.cloudflare.com/${account}/shop.example/security/analytics/events`,
@@ -649,7 +649,7 @@ describe("the spike finding", () => {
 		const second = await spikeOf(world, connection.id);
 		expect(second).toHaveLength(1);
 		expect(second[0]?.id).toBe(found?.id);
-		expect(second[0]?.title).toContain("2,000 yesterday");
+		expect(second[0]?.title).toContain(`2,000 on ${formatUtcDay(day(1))}`);
 		// Judged against the days stored a scan ago, not only against what this scan read.
 		expect(second[0]?.title).toContain("20 times");
 		expect(second[0]?.title).toContain("median of 100");
@@ -692,7 +692,9 @@ describe("the spike finding", () => {
 
 		const rows = await spikeOf(world, connection.id);
 		expect(rows).toHaveLength(1);
-		expect(rows[0]?.title).toContain("rose to 600 yesterday, against a median of 0");
+		expect(rows[0]?.title).toContain(
+			`rose to 600 on ${formatUtcDay(day(1))}, against a median of 0`,
+		);
 		expect((await world.trafficRows(connection.id)).map((row) => row.day)).toEqual(
 			Array(3).fill(day(1)),
 		);

@@ -20,6 +20,7 @@ import {
 	type ZoneErrors,
 	type ZoneTraffic,
 } from "@gateweave/guard-scan";
+import { formatUtcDay } from "../../lib/dates";
 import type { Database } from "../db";
 import { KEPT_TRAFFIC_DAYS, type TrafficDimension } from "../db/connections-schema";
 import type { PresentFinding } from "./findings";
@@ -190,10 +191,12 @@ export function spikeFinding(
 	const usual = median(before);
 	if (!(latest > SPIKE_FACTOR * usual)) return null;
 	const factor = usual > 0 ? latest / usual : null;
+	// The date, not "yesterday": the title is stored and read on later days too.
+	const on = `on ${formatUtcDay(yesterday)}`;
 	const how =
 		factor === null
-			? `rose to ${compact(latest)} yesterday, against a median of 0 in the week before`
-			: `were ${factor < 10 ? factor.toFixed(1) : compact(factor)} times the usual: ${compact(latest)} yesterday, against a median of ${compact(usual)} in the week before`;
+			? `rose to ${compact(latest)} ${on}, against a median of 0 in the week before`
+			: `were ${factor < 10 ? factor.toFixed(1) : compact(factor)} times the usual: ${compact(latest)} ${on}, against a median of ${compact(usual)} in the week before`;
 	return {
 		fingerprint: spikeFingerprint(accountId, zone.id),
 		source: "cloudflare",
@@ -242,7 +245,7 @@ export function errorFinding(
 		severity: share >= ERROR_HIGH_SHARE ? "high" : "moderate",
 		kind: ERROR_KIND,
 		subject: zone.name,
-		title: `${pct}% of visitor requests to ${zone.name} ended in a server error yesterday: ${compact(errors)} of ${compact(visits)}, mostly ${top.status}`,
+		title: `${pct}% of visitor requests to ${zone.name} ended in a server error on ${formatUtcDay(day.day)}: ${compact(errors)} of ${compact(visits)}, mostly ${top.status}`,
 		url: `https://dash.cloudflare.com/${accountId}/${encodeURIComponent(zone.name)}/analytics/traffic`,
 		fixedVersion: null,
 		remediation:

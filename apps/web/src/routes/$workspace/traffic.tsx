@@ -10,6 +10,7 @@ import {
 	type TrafficRuleView,
 	type TrafficZoneView,
 } from "#/lib/connections";
+import { countryName } from "#/lib/countries";
 import { formatUtcDay } from "#/lib/dates";
 import { formatNumber } from "#/lib/numbers";
 
@@ -204,7 +205,7 @@ function ZoneCard({ zone, connectionName }: { zone: TrafficZoneView; connectionN
 					</div>
 					<div className="grid gap-4 sm:grid-cols-3">
 						<Rules rules={zone.rules} read={zone.series.at(-1)?.state === "read"} />
-						<Names heading={TEXT.countriesHeading} rows={zone.countries} />
+						<Names heading={TEXT.countriesHeading} rows={zone.countries} nameOf={countryName} />
 						<Names heading={TEXT.hostsHeading} rows={zone.hosts} />
 					</div>
 				</>
@@ -250,7 +251,15 @@ function Rules({ rules, read }: { rules: TrafficRuleView[]; read: boolean }) {
 	);
 }
 
-function Names({ heading, rows }: { heading: string; rows: TrafficNameView[] }) {
+function Names({
+	heading,
+	rows,
+	nameOf = (name) => name,
+}: {
+	heading: string;
+	rows: TrafficNameView[];
+	nameOf?: (name: string) => string;
+}) {
 	return (
 		<div className="min-w-0 space-y-1">
 			<h3 className="text-sm font-medium">{heading}</h3>
@@ -260,8 +269,8 @@ function Names({ heading, rows }: { heading: string; rows: TrafficNameView[] }) 
 				<ol className="space-y-1 text-sm">
 					{rows.map((row) => (
 						<li key={row.name} className="flex items-baseline justify-between gap-2">
-							<span className="min-w-0 truncate" title={row.name}>
-								{row.name}
+							<span className="min-w-0 truncate" title={nameOf(row.name)}>
+								{nameOf(row.name)}
 							</span>
 							<span className="shrink-0 text-right tabular-nums text-muted-foreground">
 								{formatNumber(row.count)}

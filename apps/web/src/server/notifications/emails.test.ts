@@ -70,7 +70,7 @@ describe("alertEmail", () => {
 		const email = alertEmail({ workspace: "Acme", findings, links });
 		expect(email.text).toContain("Problem 14");
 		expect(email.text).not.toContain("Problem 15");
-		expect(email.text).toContain("And 5 more");
+		expect(email.text.split("\n")).toContain("And 5 more");
 	});
 
 	it("works without an address to link to", () => {
