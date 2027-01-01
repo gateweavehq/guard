@@ -7,6 +7,7 @@ import { Button } from "#/components/ui/button";
 import { VerifyEmailButton } from "#/components/verify-email";
 import { authClient } from "#/lib/auth-client";
 import type { LegalLinks as LegalLinksType } from "#/lib/legal";
+import { signOutToSignIn } from "#/lib/session-end";
 import type { InvitationPreview } from "#/server/workspaces";
 
 export interface InvitationPreviewResult {
@@ -98,12 +99,14 @@ function ValidInvitation({
 
 	async function switchAccount() {
 		setPending(true);
-		await authClient.signOut();
-		await router.invalidate();
-		await router.navigate({
-			to: "/login",
-			search: { redirect: returnTo, email: invitation.email },
+		const failed = await signOutToSignIn(() => authClient.signOut(), {
+			redirect: returnTo,
+			email: invitation.email,
 		});
+		if (failed) {
+			setPending(false);
+			toast.error("Could not sign out", { description: failed });
+		}
 	}
 
 	async function accept() {

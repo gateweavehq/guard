@@ -1,11 +1,13 @@
 import { createFileRoute, Link, redirect, useRouter } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
+import { toast } from "sonner";
 import { LegalLinks } from "#/components/legal-links";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { authClient } from "#/lib/auth-client";
 import { getLegalLinks, getSession } from "#/lib/session";
+import { signOutToSignIn } from "#/lib/session-end";
 import { slugify, slugProblem } from "#/lib/slug";
 
 export const Route = createFileRoute("/")({
@@ -21,7 +23,6 @@ export const Route = createFileRoute("/")({
 function WorkspacesPage() {
 	const { session } = Route.useRouteContext();
 	const legal = Route.useLoaderData();
-	const router = useRouter();
 	const workspaces = authClient.useListOrganizations();
 
 	return (
@@ -39,8 +40,8 @@ function WorkspacesPage() {
 						variant="ghost"
 						size="sm"
 						onClick={async () => {
-							await authClient.signOut();
-							await router.invalidate();
+							const failed = await signOutToSignIn(() => authClient.signOut());
+							if (failed) toast.error("Could not sign out", { description: failed });
 						}}
 					>
 						Sign out

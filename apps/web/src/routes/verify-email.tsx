@@ -119,6 +119,7 @@ function OpenedLink({ token }: { token: string }) {
 		toast.success("Address confirmed", {
 			description: result.data.signedIn ? account.email : `Sign in as ${account.email}.`,
 		});
+		router.clearCache();
 		await router.invalidate();
 		if (result.data.signedIn) await router.navigate({ href: next });
 		else await router.navigate({ to: "/login", search: { redirect: next, email: account.email } });
