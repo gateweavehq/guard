@@ -1027,6 +1027,64 @@ describe("the assistants a person allowed", () => {
 		expect((await listFor(nobody)).grants).toEqual([]);
 	});
 
+	/** What the assistant can still do: call with the token it holds, and get a new one. */
+	const reachOf = async (assistant: { token: string; refreshToken: string; clientId: string }) => ({
+		call: (await ping(assistant.token)).status,
+		refreshed: (await refresh(assistant.clientId, assistant.refreshToken)).status < 400,
+	});
+
+	it("ends when their password changes, and nobody else's does", async () => {
+		const leaving = await world.stranger("pwchange");
+		const staying = await world.stranger("pwkeep");
+		const ended = await assistantFor(leaving);
+		const kept = await assistantFor(staying);
+		try {
+			await authApi("/change-password", leaving, {
+				currentPassword: "a-long-password",
+				newPassword: "another-long-password",
+			});
+			expect(await reachOf(ended)).toEqual({ call: 401, refreshed: false });
+			expect(await reachOf(kept)).toEqual({ call: 200, refreshed: true });
+		} finally {
+			await ended.client.close();
+			await kept.client.close();
+		}
+	});
+
+	it("ends when their password is reset", async () => {
+		const person = await world.stranger("pwreset");
+		const assistant = await assistantFor(person);
+		try {
+			await authApi("/request-password-reset", person, {
+				email: "pwreset@example.com",
+				redirectTo: "/reset-password",
+			});
+			let token: string | undefined;
+			for (let attempt = 0; attempt < 100 && !token; attempt++) {
+				const email = (await world.guard.emails()).find(
+					(sent) => sent.to === "pwreset@example.com" && sent.text.includes("/reset-password#"),
+				);
+				token = email && /\/reset-password#(\S+)/.exec(email.text)?.[1];
+				if (!token) await new Promise((resolve) => setTimeout(resolve, 50));
+			}
+			await authApi("/reset-password", null, { token, newPassword: "another-long-password" });
+			expect(await reachOf(assistant)).toEqual({ call: 401, refreshed: false });
+		} finally {
+			await assistant.client.close();
+		}
+	});
+
+	it("stays when they sign out of one browser", async () => {
+		const person = await world.stranger("signout");
+		const assistant = await assistantFor(person);
+		try {
+			await authApi("/sign-out", person, {});
+			expect(await reachOf(assistant)).toEqual({ call: 200, refreshed: true });
+		} finally {
+			await assistant.client.close();
+		}
+	});
+
 	it("ends access at once: the token still in date, the refresh and the list, and spares the rest", async () => {
 		const person = await world.stranger("ida");
 		const other = await world.stranger("jon");

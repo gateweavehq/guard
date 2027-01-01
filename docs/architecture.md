@@ -741,6 +741,9 @@ client and signs in in the browser. There is no key to copy.
   person's refresh tokens, access tokens and consent for the app in one D1 batch. Someone else's
   grant to the same app stays, and an app the person never allowed answers the same "not found" as
   one that does not exist. Better Auth's own routes for this stay closed.
+- **Some ends of a session end every grant:** a password reset, a password change, and a logout
+  from the sign-in provider that names no single session (`endAllGrants`). Signing out of one
+  browser, and a provider logout that names one session, leave assistants connected.
 - **A grant is checked on every call.** An access token is a signed JWT that is good for an hour
   whatever happens in D1, so after verifying it `/mcp` reads `oauth_consent` for the token's
   person and app and requires the `guard` scope. That read runs together with the rate limit, not
@@ -937,7 +940,8 @@ owned here now.
   owner closes sign-up on the Server page.
 - **Closed means an address needs a way in.** The first account of a deployment with none; an
   address on the list, or at a domain on it; an address with a pending, unexpired invitation to a
-  workspace, from any workspace's admin; or, where the owner trusts the provider, an account made
+  workspace, from a sender who may still send it (`invitation-sender.ts`, which accepting an
+  invitation asks too); or, where the owner trusts the provider, an account made
   through it. GitHub is never trusted that way. People who already have an account sign in as ever.
 - **The list holds an address, lowercased, or a domain written with a leading `@`.** A domain
   covers addresses at exactly that domain, which is the part after the last `@`, and not its
@@ -951,8 +955,9 @@ owned here now.
   an invitation. `mayMakeAccount` is the one function that decides. A `before` hook on
   `/sign-up/email` asks first, so that "that address is taken" does not tell a stranger which
   addresses have an account.
-- **The database refuses the rest.** The trigger `user_needs_a_way_in` has the same rule for a path
-  that forgets to ask, and a missing `deployment` row counts as closed. Whether an account comes
+- **The database refuses the rest.** The trigger `user_needs_a_way_in` holds the rule, bar the
+  invitation's sender, for a path that forgets to ask, and a missing `deployment` row counts as
+  closed. Whether an account comes
   from the provider is known only when its sign-in is linked, which is after the row is written,
   so the hook writes a pass for the address in `sign_up_pass`, good for a minute, and only where
   the owner trusts the provider. With trust on, the trigger lets an insert through only while an

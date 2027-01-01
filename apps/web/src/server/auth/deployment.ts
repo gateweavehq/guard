@@ -8,6 +8,7 @@ import { signUpEntry, signUpNote } from "../../lib/sign-up-allow-input";
 import type { Database } from "../db";
 import { schema } from "../db";
 import { refusedBy } from "../db/query-failure";
+import { senderMayStillInvite } from "./invitation-sender";
 
 // "Who owns a server" in docs/architecture.md. The triggers in `0002_sign_up_hold.sql` hold this however
 // an account comes to be made. What is here asks first, to answer in words and tell the pages.
@@ -41,6 +42,7 @@ export async function mayMakeAccount(
 			OR EXISTS (
 				SELECT 1 FROM invitation
 				WHERE email = ${address} AND status = 'pending' AND expires_at > ${Date.now()}
+					AND ${senderMayStillInvite}
 			)
 			OR (
 				${viaProvider ? 1 : 0} = 1

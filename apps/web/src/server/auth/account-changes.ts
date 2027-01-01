@@ -46,7 +46,13 @@ export function validRename(body: unknown): { name: string } {
 }
 
 /** What `/change-password` answers with once it has worked, and an error is not. */
-const passwordChanged = v.object({ user: v.object({ email: v.string() }) });
+const passwordChanged = v.object({ user: v.object({ id: v.string(), email: v.string() }) });
+
+/** Whose password `/change-password` has just changed, or nothing when it did not. */
+export function changedUserId(returned: unknown): string | undefined {
+	const changed = v.safeParse(passwordChanged, returned);
+	return changed.success ? changed.output.user.id : undefined;
+}
 
 /**
  * Emails the person about a password that has just changed, which may be the first they hear of

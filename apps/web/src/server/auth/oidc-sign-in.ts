@@ -7,6 +7,7 @@ import * as v from "valibot";
 import { expected, fieldObject, lengthError } from "../../lib/input-validation";
 import type { Database } from "../db";
 import { schema } from "../db";
+import { endAllGrants } from "../mcp/grants";
 
 /**
  * This provider's id in Guard. Every account made through it stores it, and it is in the two URLs
@@ -180,6 +181,7 @@ function backchannelLogout(db: Database) {
 						// The provider means everything of theirs, and a session it cannot name, such as one
 						// from a password, is on the safe side of that.
 						await ctx.context.internalAdapter.deleteUserSessions(owner.userId);
+						await endAllGrants(db, owner.userId);
 					}
 					return answer(200);
 				},
