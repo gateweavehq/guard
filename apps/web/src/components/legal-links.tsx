@@ -4,6 +4,19 @@ import { type LegalLinks as Links, legalEntries } from "#/lib/legal";
 // pages have a token in their address.
 const LEAVING = { target: "_blank", rel: "noreferrer" } as const;
 
+/** The notice identifies the person to ask even when sign-in is unavailable. */
+export function OperatorContact({ links }: { links: Links | undefined }) {
+	if (!links?.notice) return null;
+	return (
+		<>
+			{" "}
+			<a href={links.notice} {...LEAVING} className="underline underline-offset-4">
+				Contact the server operator
+			</a>
+		</>
+	);
+}
+
 /**
  * A line of links to the deployment's legal pages, or nothing when it has none. `agreeing` is for
  * where an account is made, by a form or a provider's button: terms bind only someone told of them.

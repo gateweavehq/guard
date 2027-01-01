@@ -6,6 +6,62 @@ import { startGuard } from "./guard-worker";
 // runs must show none unless it sets its own. These read the HTML the server sends.
 
 const origin = "https://guard.test";
+
+it("offers a contact next to a refusal or a reset that cannot be sent", async () => {
+	const guard = await startGuard(origin, {
+		settings: { LEGAL_NOTICE_URL: "https://legal.test/help", EMAIL_FROM: "" },
+	});
+	try {
+		for (const [path, reason] of [
+			["/forgot-password", "cannot send you a reset link"],
+			["/login?error=unable_to_link_account", "another sign-in"],
+			["/login?error=SIGN_UP_CLOSED", "by invitation"],
+		] as const) {
+			const html = await page(guard, path);
+			const help = html.match(/<p\b[^>]*>.*?<\/p>/gs)?.find((p) => p.includes(reason));
+			expect(help, path).toContain('href="https://legal.test/help"');
+			expect(help).toContain('rel="noreferrer"');
+			expect(help).toContain(">Contact the server operator</a>");
+		}
+	} finally {
+		await guard.dispose();
+	}
+});
+it("uses the configured notice in an actual password change alert", async () => {
+	const notice = "https://legal.test/operator";
+	const guard = await startGuard(origin, { settings: { LEGAL_NOTICE_URL: notice } });
+	try {
+		const { headers } = await signUp(guard, origin, "alert");
+		const closed = await guard.fetch(`${origin}/api/auth/deployment/sign-up`, {
+			method: "POST",
+			headers,
+			body: JSON.stringify({ signUp: "closed" }),
+		});
+		expect(closed.status).toBe(200);
+		for (const path of ["/login", "/login?mode=sign-up"]) {
+			const html = await page(guard, path);
+			expect(html).toContain("by invitation");
+			expect(html).toContain(">Contact the server operator</a>");
+		}
+		const changed = await guard.fetch(`${origin}/api/auth/change-password`, {
+			method: "POST",
+			headers,
+			body: JSON.stringify({
+				currentPassword: "a-long-password",
+				newPassword: "a-new-long-password",
+			}),
+		});
+		expect(changed.status).toBe(200);
+		const alert = (await guard.emails()).find((mail) =>
+			mail.subject.includes("password was changed"),
+		);
+		expect(alert?.text).toContain(`Contact the server operator: ${notice}`);
+		expect(alert?.html).toContain(`href="${notice}"`);
+	} finally {
+		await guard.dispose();
+	}
+});
+
 const SIGN_IN_PAGES = [
 	"/login",
 	"/forgot-password",
@@ -112,6 +168,9 @@ describe("settings that are not addresses people can open", () => {
 	});
 
 	it("leaves them out, and keeps the one that is", async () => {
+		const failure = await page(guard, "/login?error=unable_to_link_account");
+		expect(failure).toContain("ask whoever runs this server");
+		expect(failure).not.toContain("Contact the server operator");
 		const html = await page(guard, "/login");
 		expect(html).not.toContain("javascript:alert");
 		expect(html).not.toContain("not an address");

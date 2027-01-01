@@ -66,10 +66,11 @@ export function invitationEmail({
 }
 
 /** To whoever changed their password, so that someone who did not hears of it. */
-export function passwordChangedEmail({ email }: { email: string }): Message {
+export function passwordChangedEmail({ email }: { email: string }, notice?: string): Message {
 	return compose({
 		subject: `Your ${PRODUCT} password was changed`,
 		heading: "Your password was changed",
+		...operatorContact(notice),
 		body: [
 			`The password of the ${PRODUCT} account for ${email} was changed, from a session signed in to it. Every other session of this account is signed out.`,
 		],
@@ -79,8 +80,9 @@ export function passwordChangedEmail({ email }: { email: string }): Message {
 }
 
 /** To someone whose tries at their password ran out, which may not have been them. */
-export function passwordTriesSpentEmail({ email }: { email: string }): Message {
+export function passwordTriesSpentEmail({ email }: { email: string }, notice?: string): Message {
 	return compose({
+		...operatorContact(notice),
 		subject: `Too many tries at your ${PRODUCT} password`,
 		heading: "Too many tries at your password",
 		body: [
@@ -92,8 +94,9 @@ export function passwordTriesSpentEmail({ email }: { email: string }): Message {
 }
 
 /** To whoever deleted their account, so that someone who did not hears of it. */
-export function accountDeletedEmail({ email }: { email: string }): Message {
+export function accountDeletedEmail({ email }: { email: string }, notice?: string): Message {
 	return compose({
+		...operatorContact(notice),
 		subject: `Your ${PRODUCT} account was deleted`,
 		heading: "Your account was deleted",
 		body: [
@@ -103,6 +106,10 @@ export function accountDeletedEmail({ email }: { email: string }): Message {
 		footer:
 			"If this was not you, someone else had your password or a recent session. Tell whoever runs this server.",
 	});
+}
+
+function operatorContact(notice: string | undefined) {
+	return notice ? { footerLink: { label: "Contact the server operator", url: notice } } : {};
 }
 
 export function compose({

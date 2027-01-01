@@ -1,12 +1,31 @@
 import { describe, expect, it } from "vitest";
 import {
+	accountDeletedEmail,
 	invitationEmail,
+	passwordChangedEmail,
 	passwordResetEmail,
 	passwordTriesSpentEmail,
 	verificationEmail,
 } from "./templates";
 
 const DAY = 24 * 60 * 60 * 1000;
+
+describe.each([passwordChangedEmail, passwordTriesSpentEmail, accountDeletedEmail])(
+	"account notices",
+	(makeMessage) => {
+		it("gives the server's contact page in both formats only when configured", () => {
+			const account = { email: "reader@example.test" };
+			const url = "https://legal.test/notice?from=guard&lang=en";
+			const message = makeMessage(account, url);
+			expect(message.text).toContain(`Contact the server operator: ${url}`);
+			expect(message.html).toContain('href="https://legal.test/notice?from=guard&amp;lang=en"');
+			expect(message.html).toContain(">Contact the server operator</a>");
+			const plain = makeMessage(account);
+			expect(plain.text).toContain("whoever runs this server");
+			expect(plain.html).not.toContain("href=");
+		});
+	},
+);
 
 describe("invitationEmail", () => {
 	const now = Date.UTC(2026, 9, 28);
