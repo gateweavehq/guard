@@ -10,6 +10,24 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.18] - 2027-01-01
+
+Moving through a workspace waits less, and somebody locked out finds whom to ask.
+
+### Fixed
+
+- **Moving between a workspace's pages** asks the server once instead of twice.
+- **The findings list** shows 50 groups a page instead of up to 500, so a busy workspace's page is about a tenth of its size.
+- **File in Track, Ask Agents for a fix and Un-dismiss** show that they are working and take no second press.
+- **The sign-in and password pages, and emails about your password or a deleted account,** link the server's legal notice,
+  where it has one (`LEGAL_NOTICE_URL`).
+
+All in [#250](https://github.com/gateweavehq/guard/pull/250) and [#251](https://github.com/gateweavehq/guard/pull/251).
+
+### If you run your own
+
+- No database migration and no new setting.
+
 ## [0.19.17] - 2027-01-01
 
 A Guard page that is open while Guard is updated says so, instead of failing.
