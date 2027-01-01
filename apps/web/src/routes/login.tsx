@@ -2,7 +2,7 @@ import { createFileRoute, Link, redirect, useRouter } from "@tanstack/react-rout
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 import * as v from "valibot";
-import { LegalLinks } from "#/components/legal-links";
+import { LegalLinks, OperatorContact } from "#/components/legal-links";
 import { LiveButton } from "#/components/live-button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
@@ -97,7 +97,7 @@ function SignInForm() {
 	const next = safeRedirect(search.redirect) ?? "/";
 	const router = useRouter();
 	const [mode, setMode] = useState<"sign-in" | "sign-up">(search.mode ?? "sign-in");
-	const [error, setError] = useState(() => signInRefusal(search.error));
+	const [error, setError] = useState(() => signInRefusal(search.error, !!options.legal?.notice));
 	const [pending, setPending] = useState(false);
 
 	async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -172,6 +172,9 @@ function SignInForm() {
 						{mode === "sign-up"
 							? "This server takes new accounts by invitation. Use the address you were invited with."
 							: "Members can sign in without a new invitation."}
+						{mode === "sign-up" && !options.requestAccessUrl && (
+							<OperatorContact links={options.legal} />
+						)}
 					</p>
 				)}
 
@@ -227,6 +230,7 @@ function SignInForm() {
 					{error && (
 						<p id="login-error" role="alert" className="text-sm text-destructive">
 							{error}
+							<OperatorContact links={options.legal} />
 						</p>
 					)}
 					<LiveButton type="submit" className="w-full" disabled={pending}>
@@ -237,7 +241,7 @@ function SignInForm() {
 				{mode === "sign-in" && options.signUpClosed && (
 					<p className="text-center text-sm text-muted-foreground">
 						New accounts are by invitation only.{" "}
-						{options.requestAccessUrl && (
+						{options.requestAccessUrl ? (
 							<a
 								href={options.requestAccessUrl}
 								rel="noopener"
@@ -245,6 +249,8 @@ function SignInForm() {
 							>
 								Ask for access
 							</a>
+						) : (
+							<OperatorContact links={options.legal} />
 						)}
 					</p>
 				)}

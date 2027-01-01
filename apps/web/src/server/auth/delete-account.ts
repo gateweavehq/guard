@@ -124,7 +124,10 @@ export function deleteAccount({ db, mailer }: DeleteAccountConfig) {
 					if (mailer) {
 						// The account has gone by now, so a failed email must not say otherwise.
 						const told = mailer
-							.send({ to: user.email, ...accountDeletedEmail({ email: user.email }) })
+							.send({
+								to: user.email,
+								...accountDeletedEmail({ email: user.email }, mailer.notice),
+							})
 							.catch((error: unknown) => {
 								const kind = error instanceof Error ? error.name : "unknown";
 								console.warn(`could not send the email about a deleted account: ${kind}`);

@@ -12,6 +12,8 @@ export interface Email {
 }
 
 export interface Mailer {
+	/** The configured, validated legal notice for account alerts. */
+	readonly notice?: string | undefined;
 	/** Resolves with no value after provider acceptance, or "suppressed" if no send was attempted. */
 	// biome-ignore lint/suspicious/noConfusingVoidType: Provider implementations can return Promise<void>.
 	send(email: Email): Promise<void | "suppressed">;

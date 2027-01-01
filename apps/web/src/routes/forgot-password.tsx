@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import * as v from "valibot";
 import { AuthPage } from "#/components/auth-page";
+import { OperatorContact } from "#/components/legal-links";
 import { LiveButton } from "#/components/live-button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
@@ -44,7 +45,16 @@ function ForgotPasswordPage() {
 			<AuthPage
 				legal={options.legal}
 				title="Reset your password"
-				description="This server does not send email, so it cannot send you a reset link. Ask whoever runs it to help."
+				description={
+					<>
+						This server does not send email, so it cannot send you a reset link.
+						{options.legal?.notice ? (
+							<OperatorContact links={options.legal} />
+						) : (
+							" Ask whoever runs it to help."
+						)}
+					</>
+				}
 			>
 				<BackToSignIn />
 			</AuthPage>
