@@ -12,7 +12,8 @@ import type { Database } from "../db";
 import { schema } from "../db";
 import type { Mailer } from "../email/mailer";
 import { invitationEmail, passwordResetEmail, verificationEmail } from "../email/templates";
-import { tellOfChangedPassword, validName, validRename } from "./account-changes";
+import { endAllGrants } from "../mcp/grants";
+import { changedUserId, tellOfChangedPassword, validName, validRename } from "./account-changes";
 import { deleteAccount } from "./delete-account";
 import {
 	deploymentPlugin,
@@ -22,6 +23,7 @@ import {
 	spendPass,
 } from "./deployment";
 import { databaseAdapter } from "./duplicates";
+import { invitationStands, withdrawLapsedInvitations } from "./invitation-sender";
 import {
 	type OidcProvider,
 	oidcDatabaseHooks,
@@ -125,6 +127,8 @@ export function createAuth(config: AuthConfig) {
 			// A reset is how someone takes an account back, so it ends every other session. That includes
 			// the kind `docs/self-hosting.md` says to make by hand on a server with no email.
 			revokeSessionsOnPasswordReset: true,
+			// Connected assistants hold access of their own, which ends with the sessions.
+			onPasswordReset: async ({ user }) => endAllGrants(config.db, user.id),
 			...(mailer && {
 				sendResetPassword: async ({ user, url }) => {
 					await mailer.send({
@@ -222,6 +226,19 @@ export function createAuth(config: AuthConfig) {
 				if (ctx.path === "/change-password") {
 					return { context: { body: { revokeOtherSessions: true } } };
 				}
+				if (ctx.path === "/organization/invite-member") {
+					const session = await sessionOf(ctx);
+					const organizationId: unknown =
+						ctx.body?.organizationId ?? session?.session.activeOrganizationId;
+					const email: unknown = ctx.body?.email;
+					if (!session || typeof organizationId !== "string" || typeof email !== "string") return;
+					const role = await roleIn(config.db, organizationId, session.user.id);
+					// Only for someone who may invite; anyone else is refused by the route itself.
+					if (role && canInvite(role)) {
+						await withdrawLapsedInvitations(config.db, organizationId, email);
+					}
+					return;
+				}
 				if (ctx.path !== "/organization/list-invitations") return;
 				// Better Auth lets every member list invitations. Where accounts cannot verify their
 				// email (a server without email), an invitation's id is enough to accept it with a
@@ -230,25 +247,19 @@ export function createAuth(config: AuthConfig) {
 				const organizationId: unknown =
 					ctx.query?.organizationId ?? session?.session.activeOrganizationId;
 				if (!session || typeof organizationId !== "string") return;
-				const membership = await config.db
-					.select({ role: schema.member.role })
-					.from(schema.member)
-					.where(
-						and(
-							eq(schema.member.organizationId, organizationId),
-							eq(schema.member.userId, session.user.id),
-						),
-					)
-					.get();
-				if (membership && !canInvite(membership.role)) {
+				const role = await roleIn(config.db, organizationId, session.user.id);
+				if (role && !canInvite(role)) {
 					throw new APIError("FORBIDDEN", { message: "Only admins can see invitations" });
 				}
 			}),
 			after: createAuthMiddleware(async (ctx) => {
 				if (ctx.path !== "/change-password") return;
+				// The email first: the password has changed whatever happens next.
 				await ctx.context.runInBackgroundOrAwait(
 					tellOfChangedPassword(ctx.context.returned, mailer),
 				);
+				const userId = changedUserId(ctx.context.returned);
+				if (userId) await endAllGrants(config.db, userId);
 			}),
 		},
 		plugins: [
@@ -300,6 +311,11 @@ export function createAuth(config: AuthConfig) {
 					beforeCreateOrganization: async ({ organization }) => {
 						assertSlug(organization.slug ?? "");
 						assertWorkspaceName(organization.name);
+					},
+					beforeAcceptInvitation: async ({ invitation }) => {
+						if (!(await invitationStands(config.db, invitation.id))) {
+							throw APIError.from("BAD_REQUEST", INVITATION_LAPSED);
+						}
 					},
 					beforeUpdateOrganization: async ({ organization }) => {
 						if (organization.slug) assertSlug(organization.slug);
@@ -358,6 +374,21 @@ export const INVITATION_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
 
 /** How long an emailed verification link works. */
 export const VERIFICATION_LIFETIME_SECONDS = 24 * 60 * 60;
+
+const INVITATION_LAPSED = {
+	code: "INVITATION_LAPSED",
+	message: "This invitation no longer works. Ask a workspace admin for a new one.",
+};
+
+/** This person's role in the workspace, if they are in it. */
+async function roleIn(db: Database, organizationId: string, userId: string) {
+	const membership = await db
+		.select({ role: schema.member.role })
+		.from(schema.member)
+		.where(and(eq(schema.member.organizationId, organizationId), eq(schema.member.userId, userId)))
+		.get();
+	return membership?.role;
+}
 
 /** Owners and admins can invite, matching Better Auth's default access control. */
 function canInvite(role: string) {

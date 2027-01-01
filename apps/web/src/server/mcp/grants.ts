@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import {
 	type AssistantGrant,
 	firstRedirect,
@@ -5,6 +6,8 @@ import {
 	scopesInclude,
 } from "../../lib/assistant-grants";
 import { redirectDestination } from "../../lib/oauth";
+import type { Database } from "../db";
+import { schema } from "../db";
 
 /**
  * What a person allowed assistants to do, kept in Better Auth's `oauth_*` tables. Grants belong to
@@ -75,6 +78,18 @@ export async function takeBack(d1: D1Database, userId: string, clientId: string)
 			.bind(userId, clientId),
 	]);
 	return true;
+}
+
+/**
+ * Ends every grant of this person's, as `takeBack` ends one: they allow an assistant again before it
+ * can act for them.
+ */
+export async function endAllGrants(db: Database, userId: string): Promise<void> {
+	await db.batch([
+		db.delete(schema.oauthRefreshToken).where(eq(schema.oauthRefreshToken.userId, userId)),
+		db.delete(schema.oauthAccessToken).where(eq(schema.oauthAccessToken.userId, userId)),
+		db.delete(schema.oauthConsent).where(eq(schema.oauthConsent.userId, userId)),
+	]);
 }
 
 /**

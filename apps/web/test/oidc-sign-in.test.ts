@@ -788,6 +788,54 @@ describe("signing out at the provider", () => {
 		expect(await isSignedIn(guard, cookie)).toBe(true);
 	});
 
+	/** As if this person had allowed an assistant: the consent and the token it refreshes with. */
+	async function allowAssistant(userId: string) {
+		const now = Date.now();
+		await guard.db.batch([
+			guard.db.prepare(
+				"INSERT OR IGNORE INTO oauth_client (id, client_id, redirect_uris) VALUES ('app', 'app', '[]')",
+			),
+			guard.db
+				.prepare(
+					"INSERT INTO oauth_consent (id, client_id, user_id, scopes, created_at, updated_at) VALUES (?1, 'app', ?2, '[\"guard\"]', ?3, ?3)",
+				)
+				.bind(`consent-${userId}`, userId, now),
+			guard.db
+				.prepare(
+					"INSERT INTO oauth_refresh_token (id, token, client_id, user_id, scopes, expires_at, created_at) VALUES (?1, ?1, 'app', ?2, '[\"guard\"]', ?3, ?3)",
+				)
+				.bind(`refresh-${userId}`, userId, now),
+		]);
+	}
+
+	async function grantsOf(userId: string) {
+		const row = await guard.db
+			.prepare(
+				"SELECT (SELECT COUNT(*) FROM oauth_consent WHERE user_id = ?1) + (SELECT COUNT(*) FROM oauth_refresh_token WHERE user_id = ?1) AS found",
+			)
+			.bind(userId)
+			.first<{ found: number }>();
+		return row?.found;
+	}
+
+	it("ends assistants with a token that names only the person, and keeps them for one session", async () => {
+		const person = { sub: "sub-assistant", email: "assistant@oidc.test" };
+		await signIn(guard, provider, { ...person, sid: "sid-assistant" });
+		const other = { sub: "sub-assistant-other", email: "assistant-other@oidc.test" };
+		await signIn(guard, provider, { ...other, sid: "sid-assistant-other" });
+		const userId = (await userRow(guard, person.email))?.id ?? "";
+		const otherId = (await userRow(guard, other.email))?.id ?? "";
+		await allowAssistant(userId);
+		await allowAssistant(otherId);
+
+		await deliver(await provider.logoutToken({ sub: person.sub, sid: "sid-assistant" }));
+		expect(await grantsOf(userId)).toBe(2);
+
+		expect((await deliver(await provider.logoutToken({ sub: person.sub }))).status).toBe(200);
+		expect(await grantsOf(userId)).toBe(0);
+		expect(await grantsOf(otherId)).toBe(2);
+	});
+
 	it("ends all of someone's sessions when a token names only them", async () => {
 		const email = "by-sub@oidc.test";
 		const password = await signUpWithPassword(guard, email);
