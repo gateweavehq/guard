@@ -294,6 +294,14 @@ asked longest ago first. A scan of 100 names with an address makes 300 requests 
   and goes does not open and close its issue in Track on every scan.
 - **The name does not answer** (no address, or no connection on either): open at low severity.
 - **A timeout, a server error or a refusal** changes nothing. An uncertain check closes nothing.
+- **The name is in no zone of the account** (GRD-49): Cloudflare's insights can go on naming a zone
+  that left the account long ago. When the scan listed the account's zones whole, and the name
+  belongs to none of them in any status, the finding is shown at low severity with the note "This
+  name is not in a zone of this account any more." It is not closed, and it comes back to its own
+  severity once the zone is in the account again. A listing that failed, or named no zone at all (a
+  token may list none), changes nothing; a
+  dismissed finding, or one the site check closed, stays as it is. Only these three kinds get the
+  note: other insights about such names are not judged in this step.
 
 ### Changes
 

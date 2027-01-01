@@ -33,8 +33,11 @@ import {
 	CHECKED_KINDS,
 	type HostQuestion,
 	hostInZones,
+	inZones,
 	isChecked,
+	LEFT_ZONE_NOTE,
 	MAX_CHECKED_HOSTS,
+	type SiteRecord,
 	type SiteState,
 } from "./settings-check";
 import { tokenPlace } from "./tokens";
@@ -662,15 +665,35 @@ async function withSiteCheck(
 		.slice(0, MAX_CHECKED_HOSTS);
 	const answers = await askSites(questions, options);
 	const now = Date.now();
+	// Only a listing read whole can say a name's zone has gone: Cloudflare's insights may go on naming
+	// zones that left the account long ago (GRD-49). An empty one says nothing, as a token may list no
+	// zone at all (see ZONES_UNSEEN).
+	const listed = seen.traffic?.listed?.length ? seen.traffic.listed : undefined;
 	const findings = seen.findings.map((found) => {
 		if (!isChecked(found.kind)) return found;
 		const row = known.get(found.fingerprint);
+		const dismissed = row !== undefined && row.dismissed_at !== null;
+		if (listed && !dismissed && row?.site_state !== "closed" && !inZones(hostOf(found), listed)) {
+			// Shown at the lowest severity with a note, not closed: it comes back as it was once its
+			// zone is in the account again.
+			const site: SiteRecord = {
+				severity: "low",
+				resolvedAt: null,
+				siteState: row?.site_state ?? null,
+				siteNote: LEFT_ZONE_NOTE,
+				siteCheckedAt: row?.site_checked_at ?? null,
+			};
+			return { ...found, severity: site.severity, site };
+		}
+		// A note of a zone that has left is no verdict of the site's: with the zone back, it goes. A
+		// listing that failed changes nothing, the note with it.
+		const left = listed !== undefined && row?.site_note === LEFT_ZONE_NOTE;
 		const site = afterCheck(
 			row && {
-				severity: row.severity,
+				severity: left ? found.severity : row.severity,
 				resolvedAt: row.resolved_at,
 				siteState: row.site_state,
-				siteNote: row.site_note,
+				siteNote: left ? null : row.site_note,
 				siteCheckedAt: row.site_checked_at,
 			},
 			found.severity,

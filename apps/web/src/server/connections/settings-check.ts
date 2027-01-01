@@ -184,6 +184,13 @@ export interface SiteRecord {
 
 export const SILENT_NOTE = "This name does not answer.";
 
+/** Said of a finding about a name that is in none of the account's zones, in any status. */
+export const LEFT_ZONE_NOTE = "This name is not in a zone of this account any more.";
+
+/** Whether `host` is a zone's name or a name under it. */
+export const inZones = (host: string, zones: readonly Zone[]) =>
+	zones.some((zone) => host === zone.name || host.endsWith(`.${zone.name}`));
+
 /**
  * The record after this scan. `known` is what was stored, `insight` the severity Cloudflare gives,
  * and `verdict` what the site said, undefined when it was not asked.
