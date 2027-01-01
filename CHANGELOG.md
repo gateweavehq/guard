@@ -10,6 +10,26 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.6] - 2027-01-01
+
+One press makes one invitation and one membership, also when two requests arrive at the same moment.
+
+### Fixed
+
+- **Invitations.** Two at once to one address sent two mails. There is now one open invitation for an address, and one that
+  ran out makes way for a new one.
+- **Members.** Somebody who accepted two invitations could be a member twice, and removing the member left the second
+  membership in place. A person is now a member once.
+
+All in [#213](https://github.com/gateweavehq/guard/pull/213).
+
+### If you run your own
+
+- Migration `0026` runs with the deploy. If your database already holds such twins, the membership with the most rights
+  stays and the other is deleted. Of two open invitations the one that lasts longest stays, and the others are marked
+  canceled.
+- No new setting.
+
 ## [0.19.5] - 2026-12-31
 
 A search in the server settings says so when it gets no answer.
