@@ -10,6 +10,24 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.13] - 2027-01-01
+
+A notice counts as given only when it went, and is given only while it is true.
+
+### Fixed
+
+- **Alerts, summaries and notices** have a sending allowance of their own, apart from sign-in emails. One that could not go
+  is sent by a later run.
+- **Webhook calls** that are tried again name only findings that are still open.
+- **The email that calls were given up** waits until an owner has a verified address.
+- **An account change** read through two connections of a workspace is emailed once.
+
+All in [#234](https://github.com/gateweavehq/guard/pull/234).
+
+### If you run your own
+
+- No database migration and no new setting.
+
 ## [0.19.12] - 2027-01-01
 
 Signing out, removing and deleting say what they end.
