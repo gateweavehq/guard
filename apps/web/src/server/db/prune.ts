@@ -56,46 +56,82 @@ async function pruneUnusedClients(db: Database, now: Date) {
  * this deployment. The privacy policy states
  * these, so a change here is a change to it.
  */
+/** One table's delete. A failure is kept for the end of the run, so that the others still go. */
+type Step = [table: string, remove: () => Promise<unknown>];
+
 export async function pruneExpired(db: Database): Promise<void> {
 	const now = new Date();
-	await pruneOlder(db, schema.session, schema.session.expiresAt, now);
-	await pruneOlder(db, schema.verification, schema.verification.expiresAt, now);
-	// Refresh tokens first, because deleting one takes the access tokens made from it along.
-	await pruneOlder(db, schema.oauthRefreshToken, schema.oauthRefreshToken.expiresAt, now);
-	await pruneOlder(db, schema.oauthAccessToken, schema.oauthAccessToken.expiresAt, now);
-	await pruneUnusedClients(db, now);
-	await pruneOlder(db, schema.oauthClientAssertion, schema.oauthClientAssertion.expiresAt, now);
-	await pruneOlder(db, schema.invitation, schema.invitation.expiresAt, now);
-	// Only the alerts' hourly limit and the digest's week look at these, and both look back days.
-	await db.$client
-		.prepare("DELETE FROM notification_log WHERE sent_at < ?1")
-		.bind(now.getTime() - 90 * 24 * 60 * 60 * 1000)
-		.run();
-	// Account changes and their counts, 90 days ("Changes" in docs/architecture.md). Here rather
-	// than in a scan, so that they go even when a connection is no longer read.
 	const changesFrom = now.getTime() - CHANGES_KEPT_MS;
-	for (;;) {
-		const { meta } = await db.$client
-			.prepare(
-				"DELETE FROM account_change WHERE id IN (SELECT id FROM account_change WHERE happened_at < ?1 LIMIT ?2)",
-			)
-			.bind(changesFrom, BATCH)
-			.run();
-		if (meta.changes < BATCH) break;
-	}
-	await db.$client
-		.prepare("DELETE FROM account_change_count WHERE day < ?1")
-		.bind(new Date(changesFrom).toISOString().slice(0, 10))
-		.run();
-	// Traffic counts, 90 days. A scan deletes them too, but only after a read that worked.
 	const trafficFrom = utcDay(now.getTime() - KEPT_TRAFFIC_DAYS * 24 * 60 * 60 * 1000);
-	for (;;) {
-		const { meta } = await db.$client
-			.prepare(
-				"DELETE FROM traffic_count WHERE rowid IN (SELECT rowid FROM traffic_count WHERE day < ?1 LIMIT ?2)",
-			)
-			.bind(trafficFrom, BATCH)
-			.run();
-		if (meta.changes < BATCH) break;
+	const inBatches = async (statement: string, before: number | string) => {
+		for (;;) {
+			const { meta } = await db.$client.prepare(statement).bind(before, BATCH).run();
+			if (meta.changes < BATCH) return;
+		}
+	};
+	const steps: Step[] = [
+		["session", () => pruneOlder(db, schema.session, schema.session.expiresAt, now)],
+		["verification", () => pruneOlder(db, schema.verification, schema.verification.expiresAt, now)],
+		// Refresh tokens first, because deleting one takes the access tokens made from it along.
+		[
+			"oauth_refresh_token",
+			() => pruneOlder(db, schema.oauthRefreshToken, schema.oauthRefreshToken.expiresAt, now),
+		],
+		[
+			"oauth_access_token",
+			() => pruneOlder(db, schema.oauthAccessToken, schema.oauthAccessToken.expiresAt, now),
+		],
+		["oauth_client", () => pruneUnusedClients(db, now)],
+		[
+			"oauth_client_assertion",
+			() => pruneOlder(db, schema.oauthClientAssertion, schema.oauthClientAssertion.expiresAt, now),
+		],
+		["invitation", () => pruneOlder(db, schema.invitation, schema.invitation.expiresAt, now)],
+		// Only the alerts' hourly limit and the digest's week look at these, and both look back days.
+		[
+			"notification_log",
+			() =>
+				db.$client
+					.prepare("DELETE FROM notification_log WHERE sent_at < ?1")
+					.bind(now.getTime() - 90 * 24 * 60 * 60 * 1000)
+					.run(),
+		],
+		// Account changes and their counts, 90 days ("Changes" in docs/architecture.md). Here rather
+		// than in a scan, so that they go even when a connection is no longer read.
+		[
+			"account_change",
+			() =>
+				inBatches(
+					"DELETE FROM account_change WHERE id IN (SELECT id FROM account_change WHERE happened_at < ?1 LIMIT ?2)",
+					changesFrom,
+				),
+		],
+		[
+			"account_change_count",
+			() =>
+				db.$client
+					.prepare("DELETE FROM account_change_count WHERE day < ?1")
+					.bind(new Date(changesFrom).toISOString().slice(0, 10))
+					.run(),
+		],
+		// Traffic counts, 90 days. A scan deletes them too, but only after a read that worked.
+		[
+			"traffic_count",
+			() =>
+				inBatches(
+					"DELETE FROM traffic_count WHERE rowid IN (SELECT rowid FROM traffic_count WHERE day < ?1 LIMIT ?2)",
+					trafficFrom,
+				),
+		],
+	];
+	let failure: unknown;
+	for (const [table, remove] of steps) {
+		try {
+			await remove();
+		} catch (error) {
+			console.error(`prune: ${table} failed`);
+			failure ??= error;
+		}
 	}
+	if (failure) throw failure;
 }

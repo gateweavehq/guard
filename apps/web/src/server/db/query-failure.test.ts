@@ -1196,8 +1196,9 @@ describe("the daily run", () => {
 		expect((error as DatabaseError).message).toMatch(
 			/^A database query failed \(reference [0-9a-f]{8}\)$/,
 		);
-		// A delete, so it was sent once.
-		expect(state.sent).toHaveLength(1);
+		// A delete, so it was sent once, and the other tables' deletes still went.
+		expect(state.sent.filter((statement) => statement === state.sent[0])).toHaveLength(1);
+		expect(state.sent.length).toBeGreaterThan(1);
 		expect(failures()[0]?.statement).toMatch(
 			/^delete from "session" where "session"\."id" in \(select "id" from "session" where "session"\."expires_at" < \? limit \?\)$/,
 		);

@@ -14,6 +14,10 @@ export const findingWebhook = sqliteTable("finding_webhook", {
 	secretSealed: text("secret_sealed").notNull(),
 	/** Findings raised before this were never this address's news. */
 	createdAt: integer("created_at").notNull(),
+	/** When a call to this address was first given up; cleared by one that arrives. */
+	gaveUpAt: integer("gave_up_at"),
+	/** When the workspace's owners were mailed about it. */
+	ownersToldAt: integer("owners_told_at"),
 });
 
 export const DELIVERY_STATUSES = ["pending", "delivered", "failed"] as const;

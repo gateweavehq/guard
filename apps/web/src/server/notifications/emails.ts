@@ -338,3 +338,24 @@ export function digestEmail({
 		...footerFor(`You get this summary every Monday for ${name}.`, links),
 	});
 }
+
+/** To a workspace's owners, once, when calls to its webhook address were given up. */
+export function webhookGivenUpEmail({
+	workspace,
+	settings,
+}: {
+	workspace: string;
+	settings: string | undefined;
+}): Message {
+	const name = clip(workspace, 60);
+	return compose({
+		subject: `${name}: the webhook is not answering`,
+		heading: "A webhook call was given up",
+		body: [
+			`Guard tried for a day to call the webhook address of ${name} and stopped. The findings it named were not delivered there; Findings still lists them.`,
+			"Check the address in the workspace's notification settings.",
+		],
+		...(settings && { action: { label: "Open notification settings", url: settings } }),
+		footer: `You get this because you are an owner of ${name}.`,
+	});
+}

@@ -122,7 +122,9 @@ Findings screens, and the schemas both agree on are in `apps/web/src/lib/connect
   which can only point at `dash.cloudflare.com`, or the advisory on osv.dev. Removing a connection
   deletes its token, findings and scans at once, by foreign-key cascade.
 - **Scans without a Queue.** The hourly Cron Trigger (`0 * * * *`) scans the connections whose
-  `next_scan_at` has passed, oldest first, at most 10 a run, one after another, and then sets
+  `next_scan_at` has passed, oldest first, one after another, until it has taken 40 or run for five
+  minutes, and logs how many waited. A connection whose last scan never finished goes behind the
+  others, and while there is one the run sends what waits before it scans. Each scan sets
   the next scan a day ahead (an hour ahead after a failure that passes with time). "Scan now" runs
   the scan inside the request, for admins, at most once in five minutes per connection (the
   `RateLimiter`), and for a Cloudflare account waits up to a minute for Cloudflare's own scan first
@@ -481,9 +483,10 @@ Findings reach people three ways, and the first needs nothing set up.
   `raised_at` is after their `notified_at`; a connection's first good scan sets `notified_at` as it
   writes them, since what was already there is no alert. A workspace gets at most one such email an
   hour (a row in `notification_log` is claimed first, in one statement, so two runs cannot both send)
-  and findings raised in between wait for the next. A finding is settled when its email is claimed,
-  so a send that fails is not retried: one alert twice is worse than none, and the page and the
-  digest still show it. Findings raised more than 7 days ago and never told (email was off) are
+  and findings raised in between wait for the next. A finding is settled when its email is claimed:
+  one alert twice is worse than none. Only when Email Service refused it for every recipient is the
+  claim given back, and the next hour sends one email with what waits. The weekly summary is the
+  same. Findings raised more than 7 days ago and never told (email was off) are
   dropped from alerts. It goes to owners and admins by default and to members only when they turn it
   on.
 - **A weekly summary.** The first hourly run on Monday from 08:00 UTC sends it, once per workspace
@@ -511,13 +514,19 @@ token or its hint, an address, a lockfile's path or anything read from a request
 `BETTER_AUTH_URL`: the hourly run has no request to take the address from, so without it the email
 has no button and no unsubscribe link, and says where to change the setting instead.
 
+**Job heartbeats.** Each scheduled job writes when it ran and whether it worked to `job_run`
+(`server/jobs.ts`). `GET /health/jobs` is public and answers with each job's name, the age of its
+last run in minutes and `ok`, `late` (twice its interval and 15 minutes; for scans also when a due
+connection has waited that long) or `failed`: 200 when all are ok, 503 otherwise.
+
 **The webhook.** An owner or admin can give a workspace one address, on the Notifications page, for
 Guard to call about new critical and high findings ([webhooks.md](webhooks.md) has what it sends).
 It is off until then. The hourly run does it after the scans and the emails (`server/webhooks`), so
 a scan never waits for a receiver. A call and the mark on its findings (`finding.hooked_at`) are one
 batch, so a finding goes into one call; findings raised before the address was added are never sent,
 and credential incidents are not sent at all. A call that does not arrive is tried again after 1, 2,
-4 and 8 hours and a day after the first try, then given up, and the page says so. The signing secret
+4 and 8 hours and a day after the first try, then given up; the page says so, and the workspace's
+owners are emailed once until a call arrives again. The signing secret
 is sealed like a connection's token (place `webhook:<workspace id>`) and resealed with the others.
 The address must be public https, asked when it is saved and before each call; redirects are not
 followed, and the receiver's answer is never read beyond its status.

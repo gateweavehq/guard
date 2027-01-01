@@ -92,8 +92,12 @@ export const RETRY_AFTER_FAILURE_MS = HOUR;
 export const DUE_SOON_MS = 10 * 60 * 1000;
 /** A scan that has not finished in this long is taken to have died, and may be started again. */
 export const SCAN_LEASE_MS = 10 * 60 * 1000;
-/** How many connections one run of the hourly trigger scans, at most. */
-export const SCANS_PER_RUN = 10;
+/**
+ * How many connections one run of the hourly trigger scans at most, and for how long it starts new
+ * ones. The ceiling keeps a run inside what one invocation may ask of outside services.
+ */
+export const SCANS_PER_RUN = 40;
+export const SCAN_BUDGET_MS = 5 * 60 * 1000;
 /** Findings written by one statement, which D1 binds as one JSON value. */
 const FINDINGS_PER_STATEMENT = 100;
 const IDS_PER_STATEMENT = 500;
@@ -781,25 +785,30 @@ async function apply(
 }
 
 /**
- * The hourly run: scans the connections whose time has come, oldest first, at most
- * `SCANS_PER_RUN`, one after another. The rest wait for the next hour. A connection another scan
- * holds is left to it.
+ * The hourly run: scans the connections whose time has come, one after another, oldest first, until
+ * `SCANS_PER_RUN` or `SCAN_BUDGET_MS`. The rest wait for the next hour, and are logged. One whose
+ * last scan never finished goes behind the others, so that it cannot hold them up every hour. A
+ * connection another scan holds is left to it.
  */
 export async function scanDue(
 	deps: ScanDeps,
 	now = Date.now(),
 ): Promise<{ scanned: number; failed: number }> {
+	const due = "next_scan_at <= ?1 AND (scan_started_at IS NULL OR scan_started_at < ?2)";
 	const { results } = await deps.db.$client
 		.prepare(
-			`SELECT id FROM connection
-			WHERE next_scan_at <= ?1 AND (scan_started_at IS NULL OR scan_started_at < ?2)
-			ORDER BY next_scan_at, id LIMIT ?3`,
+			`SELECT id, COUNT(*) OVER () AS total FROM connection WHERE ${due}
+			ORDER BY scan_started_at IS NOT NULL, next_scan_at, id LIMIT ?3`,
 		)
 		.bind(now + DUE_SOON_MS, now - SCAN_LEASE_MS, SCANS_PER_RUN)
-		.all<{ id: string }>();
+		.all<{ id: string; total: number }>();
+	const started = Date.now();
+	let taken = 0;
 	let scanned = 0;
 	let failed = 0;
 	for (const { id } of results) {
+		if (Date.now() - started >= SCAN_BUDGET_MS) break;
+		taken++;
 		try {
 			const run = await runScan(deps, id, { onlyDue: true, now });
 			if (run.state !== "recorded") continue;
@@ -810,5 +819,7 @@ export async function scanDue(
 			console.error(`scan: claim ${error instanceof Error ? error.name : "failure"}`);
 		}
 	}
+	const total = results[0]?.total ?? 0;
+	if (total > taken) console.warn(`scans: ${total} were due, ${taken} were taken`);
 	return { scanned, failed };
 }
