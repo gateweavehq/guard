@@ -17,7 +17,7 @@ import { db } from "../auth";
 import { schema } from "../db";
 import { countNewFindings, findingsSeenAt, markFindingsSeen } from "../notifications/seen";
 import { appOrigin } from "../origin";
-import { fileFinding } from "../track/filing";
+import { FILING_LEASE_MS, fileFinding } from "../track/filing";
 import { reportAfterChange } from "../track/report";
 import { remediationOf } from "./remediation";
 
@@ -120,6 +120,7 @@ export async function findingsOf(
 				trackState: finding.trackState,
 				trackIssueKey: finding.trackIssueKey,
 				trackIssueUrl: finding.trackIssueUrl,
+				trackFiledAt: finding.trackFiledAt,
 				fixRequestedAt: finding.fixRequestedAt,
 				connectionId: connection.id,
 				connectionName: connection.name,
@@ -153,20 +154,19 @@ export async function findingsOf(
 			trackState,
 			trackIssueKey,
 			trackIssueUrl,
+			trackFiledAt,
 			fixRequestedAt,
 			...row
 		}): FindingView => ({
 			...row,
 			...remediationOf(row),
-			track:
-				trackState || trackIssueUrl
-					? {
-							state: trackState ?? "filed",
-							key: trackIssueKey,
-							url: trackIssueUrl,
-							fixRequested: fixRequestedAt !== null,
-						}
-					: null,
+			track: trackLinkOf({
+				trackState,
+				trackIssueKey,
+				trackIssueUrl,
+				trackFiledAt,
+				fixRequestedAt,
+			}),
 			firstSeenAt: row.firstSeenAt.getTime(),
 			lastSeenAt: row.lastSeenAt.getTime(),
 			raisedAt: row.raisedAt,
@@ -335,6 +335,7 @@ export async function findingOf(member: Acting, id: string): Promise<FindingDeta
 			trackState: finding.trackState,
 			trackIssueKey: finding.trackIssueKey,
 			trackIssueUrl: finding.trackIssueUrl,
+			trackFiledAt: finding.trackFiledAt,
 			fixRequestedAt: finding.fixRequestedAt,
 			connectionId: connection.id,
 			connectionName: connection.name,
@@ -354,25 +355,51 @@ export async function findingOf(member: Acting, id: string): Promise<FindingDeta
 		trackState,
 		trackIssueKey,
 		trackIssueUrl,
+		trackFiledAt,
 		fixRequestedAt,
 		...rest
 	} = row;
 	return {
 		...rest,
 		...remediationOf(rest),
-		track:
-			trackState || trackIssueUrl
-				? {
-						state: trackState ?? "filed",
-						key: trackIssueKey,
-						url: trackIssueUrl,
-						fixRequested: fixRequestedAt !== null,
-					}
-				: null,
+		track: trackLinkOf({
+			trackState,
+			trackIssueKey,
+			trackIssueUrl,
+			trackFiledAt,
+			fixRequestedAt,
+		}),
 		firstSeenAt: row.firstSeenAt.getTime(),
 		lastSeenAt: row.lastSeenAt.getTime(),
 		dismissedAt: dismissedAt?.getTime() ?? null,
 		dismissedBy: dismisserName,
 		status: statusOf({ resolvedAt, dismissedAt }),
+	};
+}
+
+/**
+ * Where a finding stands in Track. A claim older than its lease was never finished, so the page
+ * offers the buttons again; filing looks in Track for the issue before it makes one.
+ */
+function trackLinkOf(row: {
+	trackState: TrackLinkView["state"] | null;
+	trackIssueKey: string | null;
+	trackIssueUrl: string | null;
+	trackFiledAt: Date | null;
+	fixRequestedAt: Date | null;
+}): TrackLinkView | null {
+	const { trackState, trackIssueKey, trackIssueUrl } = row;
+	if (
+		trackState === "filing" &&
+		(row.trackFiledAt?.getTime() ?? 0) < Date.now() - FILING_LEASE_MS
+	) {
+		return null;
+	}
+	if (!trackState && !trackIssueUrl) return null;
+	return {
+		state: trackState ?? "filed",
+		key: trackIssueKey,
+		url: trackIssueUrl,
+		fixRequested: row.fixRequestedAt !== null,
 	};
 }

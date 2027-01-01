@@ -413,6 +413,8 @@ async function replaceToken(
 		.set({
 			tokenSealed: await sealer.seal(tokenPlace(one.id), action.token),
 			tokenHint: tokenHint(action.token),
+			// A scan still running has the old token: what it finds is not written.
+			scanStartedAt: null,
 		})
 		.where(eq(connection.id, one.id));
 	const run = await runScan(deps(), one.id);

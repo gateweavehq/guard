@@ -50,6 +50,8 @@ export interface TrackPage {
 	sources: SourceView[];
 	guardOrigin: string;
 	sourceAddress: string | null;
+	/** Sources Guard made in Track and could not remove yet. Only owners and admins get them. */
+	unremoved: { name: string; address: string }[];
 	/** Why this server cannot keep a key; null when it can. */
 	sealingProblem: string | null;
 	integration: TrackIntegrationView | null;

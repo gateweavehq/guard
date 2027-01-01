@@ -346,7 +346,7 @@ describe("a connection's token", () => {
 				kind: "D1_ERROR, SQLITE_CONSTRAINT",
 				reference: expect.stringMatching(/^[0-9a-f]{8}$/),
 				statement:
-					'update "connection" set "token_sealed" = ?, "token_hint" = ? where "connection"."id" = ?',
+					'update "connection" set "token_sealed" = ?, "token_hint" = ?, "scan_started_at" = ? where "connection"."id" = ?',
 			},
 		]);
 

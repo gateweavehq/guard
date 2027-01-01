@@ -21,6 +21,9 @@ const KEPT_MS = 7 * 24 * HOUR;
 export const FINDINGS_PER_CALL = 100;
 const CALLS_PER_RUN = 100;
 const AT_ONCE = 10;
+/** A call that could not be sent waits at most this long between tries, and this long in all. */
+const UNSENT_PAUSE_MS = 24 * HOUR;
+const UNSENT_KEPT_MS = KEPT_MS;
 
 export const secretPlace = (workspaceId: string) => `webhook:${workspaceId}`;
 
@@ -83,7 +86,12 @@ interface Claimed {
 	created_at: number;
 }
 
-async function attempt(deps: DeliverDeps, id: string, now: number): Promise<boolean | undefined> {
+/** `unsent`: our side could not send it. */
+async function attempt(
+	deps: DeliverDeps,
+	id: string,
+	now: number,
+): Promise<boolean | "unsent" | undefined> {
 	const { db } = deps;
 	const claimed = await db.$client
 		.prepare(
@@ -122,30 +130,47 @@ async function attempt(deps: DeliverDeps, id: string, now: number): Promise<bool
 		await db.$client.prepare("DELETE FROM webhook_delivery WHERE id = ?1").bind(id).run();
 		return undefined;
 	}
-	let answered: { ok: boolean; status: number | null } = { ok: false, status: null };
 	const sealer = await sealerFor(deps.settings, claimed.organization_id);
-	if (!refusedAddress(target.url, deps.origin) && isSealer(sealer)) {
+	const refused = refusedAddress(target.url, deps.origin) !== null;
+	let secret: string | null = null;
+	if (!refused && isSealer(sealer)) {
 		try {
-			const secret = await sealer.open(secretPlace(claimed.organization_id), target.secret_sealed);
-			const page = deps.origin && `${deps.origin}/${encodeURIComponent(target.slug)}/findings`;
-			const findings = current.map((finding) => ({
-				...finding,
-				...(page && { url: page }),
-			}));
-			answered = await post(
-				target.url,
-				secret,
-				id,
-				JSON.stringify({
-					type: "finding.new",
-					timestamp: new Date(claimed.created_at).toISOString(),
-					data: { workspace: { id: claimed.organization_id, slug: target.slug }, findings },
-				}),
-			);
+			secret = await sealer.open(secretPlace(claimed.organization_id), target.secret_sealed);
 		} catch {
 			console.error("webhook: the signing secret could not be opened");
 		}
 	}
+	// Nothing was sent, so the receiver has not failed: the call waits, and nobody is told it does.
+	if (secret === null) {
+		await db.$client
+			.prepare(
+				`UPDATE webhook_delivery SET status = ?2, next_attempt_at = ?3, response_status = NULL, updated_at = ?4
+				WHERE id = ?1 AND status = 'pending'`,
+			)
+			.bind(
+				id,
+				now - claimed.created_at >= UNSENT_KEPT_MS ? "failed" : "pending",
+				now + Math.min(FIRST_PAUSE_MS * 2 ** (claimed.attempts - 1), UNSENT_PAUSE_MS),
+				now,
+			)
+			.run();
+		return refused ? undefined : "unsent";
+	}
+	const page = deps.origin && `${deps.origin}/${encodeURIComponent(target.slug)}/findings`;
+	const findings = current.map((finding) => ({
+		...finding,
+		...(page && { url: page }),
+	}));
+	const answered = await post(
+		target.url,
+		secret,
+		id,
+		JSON.stringify({
+			type: "finding.new",
+			timestamp: new Date(claimed.created_at).toISOString(),
+			data: { workspace: { id: claimed.organization_id, slug: target.slug }, findings },
+		}),
+	);
 	const last = claimed.created_at + GIVE_UP_AFTER_MS;
 	const status = answered.ok ? "delivered" : now >= last - DUE_SOON_MS ? "failed" : "pending";
 	await db.$client
@@ -197,7 +222,7 @@ export async function deliverWebhooks(
 		)
 		.bind(now + DUE_SOON_MS)
 		.all<{ id: string }>();
-	// `broken`: attempts that threw, on our side (D1, a claim). A receiver that answers badly is
+	// `broken`: attempts our side failed (D1, a claim, the secret). A receiver that answers badly is
 	// `failed` only: its workspace's matter, shown and mailed to its owners (AGT-420).
 	const done = { sent: 0, failed: 0, unwritten, broken: 0 };
 	for (let from = 0; from < results.length; from += AT_ONCE) {
@@ -208,7 +233,8 @@ export async function deliverWebhooks(
 			if (one.status === "rejected") {
 				done.failed++;
 				done.broken++;
-			} else if (one.value === false) done.failed++;
+			} else if (one.value === "unsent") done.broken++;
+			else if (one.value === false) done.failed++;
 			else if (one.value) done.sent++;
 		}
 	}

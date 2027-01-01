@@ -482,6 +482,19 @@ describe("filing a finding in Track", () => {
 		expect(created(world)).toHaveLength(1);
 	});
 
+	it("offers a finding again once its claim is older than the lease", async () => {
+		const finding = await findingOf(world, "hsts_not_enabled");
+		const claim = (at: number) =>
+			world.guard.db
+				.prepare("UPDATE finding SET track_state = 'filing', track_filed_at = ?2 WHERE id = ?1")
+				.bind(finding.id, at)
+				.run();
+		await claim(Date.now());
+		expect((await findingOf(world, "hsts_not_enabled")).track).toMatchObject({ state: "filing" });
+		await claim(Date.now() - 10 * 60 * 1000);
+		expect((await findingOf(world, "hsts_not_enabled")).track).toBeNull();
+	});
+
 	it("stores a proposal as one, shows it, and does not file again", async () => {
 		world.upstream.track.behaviour.propose = true;
 		const finding = await findingOf(world, "hsts_not_enabled");

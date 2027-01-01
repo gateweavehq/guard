@@ -179,7 +179,11 @@ export async function readConnectionChanges(
 			),
 			db.$client
 				.prepare(
-					`UPDATE connection SET changes_outcome = 'ok', changes_behind = ?1,
+					// `now` is when this scan claimed the connection. Once the claim is another's, or
+					// none, this fails and the batch with it: the counts are added once.
+					`UPDATE connection SET changes_outcome = 'ok',
+						changes_behind = json_extract(CASE WHEN scan_started_at = ?5 THEN json_array(?1)
+							ELSE 'claim lost' END, '$[0]'),
 						changes_read_until = ?2, changes_read_ids = ?3,
 						changes_alert_after = COALESCE(changes_alert_after, ?5) WHERE id = ?4`,
 				)
