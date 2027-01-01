@@ -4,6 +4,18 @@ export function newNonce(): string {
 	return btoa(String.fromCharCode(...bytes));
 }
 
+/** The pages a search engine may list: what anyone can open, with nothing of a person in it. */
+const LISTED_PAGES = new Set(["/", "/login", "/forgot-password"]);
+
+/**
+ * Whether an answer may be listed in search. A staging copy, told by its host name, is listed
+ * nowhere. Said in a header and not in robots.txt, which would keep a crawler from reading it.
+ */
+function mayBeListed({ hostname, pathname }: URL): boolean {
+	const label = hostname.split(".")[0] ?? "";
+	return label !== "staging" && !label.endsWith("-staging") && LISTED_PAGES.has(pathname);
+}
+
 /** Where GitHub keeps the pictures it gives at sign-in. */
 const GITHUB_PICTURES = "https://avatars.githubusercontent.com";
 
@@ -77,6 +89,7 @@ export function withSecurityHeaders(
 	const { headers } = secured;
 	const url = new URL(request.url);
 	headers.set("X-Content-Type-Options", "nosniff");
+	if (!mayBeListed(url)) headers.set("X-Robots-Tag", "noindex");
 	// An invitation's id and a reset's token are in their pages' addresses. This keeps paths and
 	// queries from other sites.
 	if (!headers.has("Referrer-Policy")) {

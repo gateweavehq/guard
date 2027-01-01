@@ -7,17 +7,22 @@ import { Toaster } from "#/components/ui/sonner";
 import { Notice } from "#/components/workspace/notice";
 import appCss from "../styles.css?url";
 
+const NAME = "Gateweave Guard";
+// The first paragraph of the README.
+const DESCRIPTION =
+	"Security in one place for teams on Cloudflare. Guard reads your account's Security Insights, your zones' WAF and bot activity, and the lockfiles of your repositories, and shows what is wrong in one list. A finding becomes a Gateweave Track issue, or a fix pull request from Gateweave Agents.";
+
 export const Route = createRootRoute({
 	head: () => ({
 		meta: [
 			{ charSet: "utf-8" },
 			{ name: "viewport", content: "width=device-width, initial-scale=1" },
-			{ title: "Gateweave Guard" },
-			{
-				name: "description",
-				content:
-					"Security in one place for teams on Cloudflare. Early: sign-in and workspaces so far.",
-			},
+			{ title: NAME },
+			{ name: "description", content: DESCRIPTION },
+			// What a shared link shows. The same on every page, so it says nothing of what a page holds.
+			{ property: "og:title", content: NAME },
+			{ property: "og:description", content: DESCRIPTION },
+			{ property: "og:site_name", content: NAME },
 		],
 		links: [
 			{ rel: "stylesheet", href: appCss },
