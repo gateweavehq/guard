@@ -341,7 +341,7 @@ describe("resetting the password by mail", () => {
 		expect(await isConfirmed(id)).toBe(true);
 	});
 
-	it("keeps them on a confirmed account, and ends its sessions", async () => {
+	it("keeps the sign-ins of a confirmed account, and ends its sessions and grants", async () => {
 		const email = "settled@example.com";
 		const { id, cookie, link } = await signUp(email);
 		await post("/confirm-address", { token: tokenOf(link) }, { cookie });
@@ -351,9 +351,9 @@ describe("resetting the password by mail", () => {
 		expect(await waysIn(id)).toEqual({
 			session: 0,
 			account: 2,
-			oauth_consent: 1,
-			oauth_refresh_token: 1,
-			oauth_access_token: 1,
+			oauth_consent: 0,
+			oauth_refresh_token: 0,
+			oauth_access_token: 0,
 		});
 	});
 });
