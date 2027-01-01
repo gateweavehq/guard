@@ -326,6 +326,12 @@ export function createAuth(config: AuthConfig) {
 						assertSlug(organization.slug ?? "");
 						assertWorkspaceName(organization.name);
 					},
+					beforeCreateInvitation: async ({ invitation }) => {
+						assertOneRole(invitation.role);
+					},
+					beforeUpdateMemberRole: async ({ newRole }) => {
+						assertOneRole(newRole);
+					},
 					beforeAcceptInvitation: async ({ invitation }) => {
 						if (!(await invitationStands(config.db, invitation.id))) {
 							throw APIError.from("BAD_REQUEST", INVITATION_LAPSED);
@@ -414,6 +420,16 @@ function canInvite(role: string) {
 function appOrigin(baseURL: string | undefined, request: Request | undefined) {
 	if (baseURL) return new URL(baseURL).origin;
 	return request ? new URL(request.url).origin : undefined;
+}
+
+/**
+ * Better Auth takes several roles at once and stores them as one list. The database queries here
+ * name one role, so a list is refused where it would be written.
+ */
+function assertOneRole(role: string) {
+	if (role.includes(",")) {
+		throw new APIError("BAD_REQUEST", { message: "Give one role at a time." });
+	}
 }
 
 /** A workspace's name goes into invitation emails. */
