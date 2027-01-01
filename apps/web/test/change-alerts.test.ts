@@ -143,6 +143,31 @@ describe("the email about changes to an account", () => {
 		expect(second?.text).not.toContain("API token");
 	});
 
+	it("tells a change once though a second connection reads it an hour later", async () => {
+		const { fake, scan } = await setUp([]);
+		const other = world.upstream.addAccount("b".repeat(32), cloudflareToken(2));
+		other.auditLog = [];
+		const { connection } = await world.connectCloudflare(
+			"b".repeat(32),
+			cloudflareToken(2),
+			"Second",
+		);
+		const scanOther = () => world.scanDue([connection.id]);
+		await scanOther();
+		const [change] = await afterFirstRead(() => [entry("accounts", "api_token")]);
+		fake.auditLog?.push(change as Record<string, unknown>);
+		await scan();
+		expect(await sent()).toHaveLength(1);
+		await anHourLater();
+		other.auditLog.push(change as Record<string, unknown>);
+		await scanOther();
+		expect(await sent()).toHaveLength(1);
+		const read = await world.guard.db
+			.prepare("SELECT COUNT(*) AS n FROM account_change")
+			.first<{ n: number }>();
+		expect(read?.n).toBe(2);
+	});
+
 	it("shares one email with a new finding", async () => {
 		const { fake, scan } = await setUp([]);
 		fake.insights.push({

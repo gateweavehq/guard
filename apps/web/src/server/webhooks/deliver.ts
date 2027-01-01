@@ -102,13 +102,33 @@ async function attempt(deps: DeliverDeps, id: string, now: number): Promise<bool
 		.bind(claimed.organization_id)
 		.first<{ url: string; secret_sealed: string; slug: string }>();
 	if (!target) return undefined;
+	// A call can wait for a day: it names only what is still open, and what was raised again since
+	// has a call of its own.
+	const written = JSON.parse(claimed.findings) as { id: string }[];
+	const { results: stillOpen } = await db.$client
+		.prepare(
+			`SELECT id FROM finding WHERE organization_id = ?1 AND resolved_at IS NULL AND dismissed_at IS NULL
+				AND raised_at <= ?2 AND id IN (SELECT value FROM json_each(?3))`,
+		)
+		.bind(
+			claimed.organization_id,
+			claimed.created_at,
+			JSON.stringify(written.map((finding) => finding.id)),
+		)
+		.all<{ id: string }>();
+	const open = new Set(stillOpen.map((row) => row.id));
+	const current = written.filter((finding) => open.has(finding.id));
+	if (written.length > 0 && current.length === 0) {
+		await db.$client.prepare("DELETE FROM webhook_delivery WHERE id = ?1").bind(id).run();
+		return undefined;
+	}
 	let answered: { ok: boolean; status: number | null } = { ok: false, status: null };
 	const sealer = await sealerFor(deps.settings, claimed.organization_id);
 	if (!refusedAddress(target.url, deps.origin) && isSealer(sealer)) {
 		try {
 			const secret = await sealer.open(secretPlace(claimed.organization_id), target.secret_sealed);
 			const page = deps.origin && `${deps.origin}/${encodeURIComponent(target.slug)}/findings`;
-			const findings = (JSON.parse(claimed.findings) as object[]).map((finding) => ({
+			const findings = current.map((finding) => ({
 				...finding,
 				...(page && { url: page }),
 			}));

@@ -58,12 +58,16 @@ const PENDING = `source <> 'credential-incident' AND resolved_at IS NULL AND dis
 	AND (notified_at IS NULL OR notified_at < raised_at)`;
 
 /**
- * Account changes still to be told: of the emailed kinds, and made after the account's first read,
- * which is history. The kinds are the code's own words, not values from anyone.
+ * Account changes still to be told: of the emailed kinds, made after the account's first read,
+ * which is history, and not yet told through another connection of the workspace that read the same
+ * entry. The kinds are the code's own words, not values from anyone.
  */
 const PENDING_CHANGES = `notified_at IS NULL
 	AND kind IN (${ALERT_CHANGES.map((kind) => `'${kind}'`).join(", ")})
-	AND happened_at > (SELECT changes_alert_after FROM connection WHERE id = account_change.connection_id)`;
+	AND happened_at > (SELECT changes_alert_after FROM connection WHERE id = account_change.connection_id)
+	AND NOT EXISTS (SELECT 1 FROM account_change AS told
+		WHERE told.connection_id IN (SELECT id FROM connection WHERE organization_id = account_change.organization_id)
+			AND told.entry_id = account_change.entry_id AND told.notified_at IS NOT NULL)`;
 
 interface Recipient {
 	userId: string;
@@ -182,6 +186,8 @@ async function sendTo(
 				});
 				outcome = answer === "suppressed" ? "failed" : "accepted";
 				if (outcome === "accepted") result.sent++;
+				// Over the address's allowance: nothing left, and it may go later.
+				else result.refused++;
 			}
 		} catch (error) {
 			// No address or provider error body belongs in the status or logs.
@@ -553,7 +559,8 @@ export async function sendDigests(
 
 /**
  * Mails a workspace's owners, once, that calls to its webhook address were given up. One that
- * certainly reached nobody is tried again the next hour.
+ * certainly reached nobody is tried again the next hour, and so is a workspace none of whose owners
+ * has a verified address yet.
  */
 export async function sendWebhookNotices(
 	deps: NotifyDeps,
@@ -579,6 +586,8 @@ export async function sendWebhookNotices(
 			)
 			.bind(id)
 			.all<Recipient & { role: string }>();
+		const recipients = owners.filter((one) => toRole(one.role) === "owner");
+		if (recipients.length === 0) continue;
 		const claimed = await db.$client
 			.prepare(
 				"UPDATE finding_webhook SET owners_told_at = ?2 WHERE organization_id = ?1 AND owners_told_at IS NULL",
@@ -591,10 +600,11 @@ export async function sendWebhookNotices(
 			settings: origin && `${origin}/${encodeURIComponent(workspace.slug)}/settings/notifications`,
 		});
 		const outcome: Sent = { sent: 0, failed: 0, refused: 0, unknown: 0, ours: 0 };
-		for (const owner of owners.filter((one) => toRole(one.role) === "owner")) {
+		for (const owner of recipients) {
 			try {
 				const answer = await mailer.send({ to: owner.email, ...message });
-				if (answer !== "suppressed") outcome.sent++;
+				if (answer === "suppressed") outcome.refused++;
+				else outcome.sent++;
 			} catch (error) {
 				countFailure(outcome, error);
 			}

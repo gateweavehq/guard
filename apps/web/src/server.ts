@@ -8,7 +8,7 @@ import {
 } from "./server/connections/credential-impact-settings";
 import { SCAN_LEASE_MS, scanDue, scansWent } from "./server/connections/scan";
 import { pruneExpired } from "./server/db/prune";
-import { mailer } from "./server/email";
+import { noticeMailer } from "./server/email";
 import { finishAnswer } from "./server/finish-answer";
 import { IDLE, jobsHealth, runJob } from "./server/jobs";
 import { handleMcpRequest, isMcpRequest } from "./server/mcp";
@@ -65,7 +65,7 @@ async function deliver(scheduledTime: number) {
 	}
 	const deps = {
 		db,
-		mailer,
+		mailer: noticeMailer,
 		credentialImpact: credentialImpactBinding(env as typeof env & CredentialImpactSettings),
 		origin,
 	};
