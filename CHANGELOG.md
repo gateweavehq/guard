@@ -10,6 +10,23 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.12] - 2027-01-01
+
+Signing out, removing and deleting say what they end.
+
+### Fixed
+
+- **Signing out everywhere** also ends the access of connected assistants. Ending one session does not.
+- **The webhook.** A new secret and removing the address ask first. Removing says how many waiting calls are dropped.
+- **A leaked credential** is reported again when its connection is removed and added again.
+- **Deleting your account** on an open server says who runs the server.
+
+All in [#232](https://github.com/gateweavehq/guard/pull/232).
+
+### If you run your own
+
+- No database migration and no new setting.
+
 ## [0.19.11] - 2027-01-01
 
 Signing out leaves nothing behind, and a new workspace says who does the next step.
