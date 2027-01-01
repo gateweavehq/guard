@@ -29,6 +29,8 @@ const TEXT = {
 	title: "Connections",
 	empty: "Nothing connected yet.",
 	emptyHint: "Connect a Cloudflare account or a GitHub repository, and Guard starts reading.",
+	emptyHintMember:
+		"Only an owner or admin can connect a Cloudflare account or a GitHub repository. Ask one of them to connect one, and Guard starts reading.",
 	missing: "Page not found",
 	missingHint: "Check the address, or go back to your workspace.",
 	connectCloudflare: "Connect a Cloudflare account",
@@ -223,7 +225,7 @@ function ConnectionsPage() {
 			{form && canConnect && <ConnectForm kind={form} onDone={() => setForm(null)} />}
 			{connections.length === 0 ? (
 				<Notice title={TEXT.empty} action={!form && connectButtons}>
-					{TEXT.emptyHint}
+					{canManage ? TEXT.emptyHint : TEXT.emptyHintMember}
 				</Notice>
 			) : (
 				<>
