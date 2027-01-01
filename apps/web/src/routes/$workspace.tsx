@@ -3,6 +3,7 @@ import { Button } from "#/components/ui/button";
 import { AppShell } from "#/components/workspace/app-shell";
 import { WorkspaceProvider } from "#/components/workspace/context";
 import { Notice } from "#/components/workspace/notice";
+import { neverAWorkspace } from "#/lib/slug";
 import { getWorkspace } from "#/lib/workspace";
 
 // Who is signed in, and whether they belong, is checked once here and again by each page's own
@@ -11,6 +12,7 @@ import { getWorkspace } from "#/lib/workspace";
 // round trip before the page's data was even asked for.
 export const Route = createFileRoute("/$workspace")({
 	loader: async ({ params, location }) => {
+		if (neverAWorkspace(params.workspace)) throw notFound();
 		const workspace = await getWorkspace({ data: params.workspace });
 		if (workspace === "signed-out")
 			throw redirect({ to: "/login", search: { redirect: location.href } });

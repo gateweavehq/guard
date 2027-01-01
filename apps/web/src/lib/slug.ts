@@ -19,6 +19,11 @@ const RESERVED = new Set([
 
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
 
+/** Whether no workspace can be at this address: a file name, or a name kept for the app. */
+export function neverAWorkspace(segment: string): boolean {
+	return segment.includes(".") || RESERVED.has(segment);
+}
+
 /** Returns why a workspace slug is unusable, or null if it is fine. */
 export function slugProblem(slug: string): string | null {
 	if (!SLUG.test(slug)) {
