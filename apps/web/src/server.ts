@@ -6,11 +6,12 @@ import {
 	type CredentialImpactSettings,
 	credentialImpactBinding,
 } from "./server/connections/credential-impact-settings";
-import { scanDue } from "./server/connections/scan";
+import { SCAN_LEASE_MS, scanDue } from "./server/connections/scan";
 import { pruneExpired } from "./server/db/prune";
 import { mailer } from "./server/email";
+import { jobsHealth, runJob } from "./server/jobs";
 import { handleMcpRequest, isMcpRequest } from "./server/mcp";
-import { sendAlerts, sendDigests } from "./server/notifications/send";
+import { sendAlerts, sendDigests, sendWebhookNotices } from "./server/notifications/send";
 import { resealSecrets } from "./server/reseal-secrets";
 import { newNonce, withSecurityHeaders } from "./server/security-headers";
 import { sweepConnect } from "./server/track/connect";
@@ -47,32 +48,68 @@ function route(request: Request, nonce: string): Response | Promise<Response> {
 }
 
 /**
- * Tells members what the scans found: an email for new critical and high findings, and on Monday at
- * 08:00 UTC the weekly summary. It runs after the scans, and a failure here never fails them.
+ * Sends what waits: Track reports, emails about what the scans found, and webhooks. Each is a job of
+ * its own, so one that fails stops no other.
  */
-async function notify(scheduledTime: number) {
+async function deliver(scheduledTime: number) {
+	const origin = env.BETTER_AUTH_URL ? new URL(env.BETTER_AUTH_URL).origin : undefined;
 	const deps = {
 		db,
 		mailer,
 		credentialImpact: credentialImpactBinding(env as typeof env & CredentialImpactSettings),
-		origin: env.BETTER_AUTH_URL ? new URL(env.BETTER_AUTH_URL).origin : undefined,
+		origin,
 	};
-	try {
-		// Alerts go by the clock, not the schedule: a finding is told once it exists, and the
-		// scans above have only just written some.
+	await runJob(db, "reports", async () => {
+		const reports = await reportDue(db, env);
+		if (reports.connections > 0) console.log(`reports: ${JSON.stringify(reports)}`);
+	});
+	await runJob(db, "notifications", async () => {
+		// Alerts go by the clock, not the schedule: a finding is told once it exists.
 		const alerts = await sendAlerts(deps);
 		const digests = await sendDigests(deps, scheduledTime);
 		// Counts only: who was told, and about what, is the workspace's own business.
 		if (alerts.sent > 0 || digests.sent > 0) {
 			console.log(`notifications: ${JSON.stringify({ alerts, digests })}`);
 		}
-	} catch (error) {
-		console.error(`notifications: ${error instanceof Error ? error.name : "failure"}`);
+		const failed = alerts.failed + digests.failed;
+		if (failed > 0) console.error(`notifications: ${failed} emails were not sent`);
+		return failed === 0;
+	});
+	// After the emails, so that a slow receiver holds up none of them.
+	await runJob(db, "webhooks", async () => {
+		const webhooks = await deliverWebhooks({ db, settings: env, origin });
+		// Counts only: the address and the findings are the workspace's own business.
+		if (webhooks.sent + webhooks.failed > 0) console.log(`webhooks: ${JSON.stringify(webhooks)}`);
+		const notices = await sendWebhookNotices(deps);
+		if (notices.failed > 0) console.error(`webhooks: ${notices.failed} emails were not sent`);
+		// A receiver that does not answer is its workspace's matter, not a failure of this job.
+		return webhooks.unwritten === 0 && notices.failed === 0;
+	});
+}
+
+/** Whether an earlier run ended inside a scan. */
+async function aScanNeverFinished(now: number): Promise<boolean> {
+	try {
+		const row = await db.$client
+			.prepare("SELECT 1 AS n FROM connection WHERE scan_started_at < ?1 LIMIT 1")
+			.bind(now - SCAN_LEASE_MS)
+			.first();
+		return !!row;
+	} catch {
+		return false;
 	}
 }
 
 export default {
 	async fetch(request) {
+		const url = new URL(request.url);
+		// Public and without a session: job names and ages only.
+		if (
+			url.pathname === "/health/jobs" &&
+			(request.method === "GET" || request.method === "HEAD")
+		) {
+			return jobsHealth(env.DB ? db : undefined);
+		}
 		const nonce = newNonce();
 		const response = await route(request, nonce);
 		// Vite's dev server adds inline scripts of its own for hot reload, which have no nonce.
@@ -82,65 +119,33 @@ export default {
 	// Two Cron Triggers (wrangler.jsonc). Every hour, scans the connections whose time has come and
 	// then sends pending Track reports, alerts and, on Monday at 08:00 UTC, the weekly summary.
 	// Once a day, clears what is past its time and, after SECRETS_KEY changed, seals workspaces'
-	// secrets again under it.
+	// secrets again under it. Each job leaves a heartbeat, which GET /health/jobs answers from.
 	async scheduled(controller) {
 		const startedAt = Date.now();
 		if (controller.cron === SCAN_CRON) {
-			try {
+			// A scan that ends the whole run would take what follows with it: send first then.
+			if (await aScanNeverFinished(startedAt)) await deliver(controller.scheduledTime);
+			await runJob(db, "scans", async () => {
 				const scans = await scanDue({ db, settings: env });
 				// Counts only: a connection's name or target is the workspace's own business.
 				if (scans.scanned > 0) console.log(`scans: ${JSON.stringify(scans)}`);
-			} catch {
-				console.error("scans: failed");
-			}
-			try {
+			});
+			await runJob(db, "credential-impacts", async () => {
 				const impacts = await scanCredentialImpactDue({ db, settings: env });
 				if (impacts.scanned > 0) console.log(`credential impacts: ${JSON.stringify(impacts)}`);
-			} catch {
-				console.error("credential impact scan failed");
-			}
-			try {
-				const reports = await reportDue(db, env);
-				if (reports.connections > 0) console.log(`reports: ${JSON.stringify(reports)}`);
-			} catch {
-				console.error("reports: failed");
-			}
-			await notify(controller.scheduledTime);
-			// Last, so that a slow receiver holds up nothing else.
-			try {
-				const webhooks = await deliverWebhooks({
-					db,
-					settings: env,
-					origin: env.BETTER_AUTH_URL ? new URL(env.BETTER_AUTH_URL).origin : undefined,
-				});
-				// Counts only: the address and the findings are the workspace's own business.
-				if (webhooks.sent + webhooks.failed > 0) {
-					console.log(`webhooks: ${JSON.stringify(webhooks)}`);
-				}
-			} catch {
-				console.error("webhooks: failed");
-			}
+			});
+			await deliver(controller.scheduledTime);
 			return;
 		}
-		try {
-			await pruneExpired(db);
-		} catch {
-			console.error("prune: failed");
-		}
-		try {
+		await runJob(db, "prune", () => pruneExpired(db));
+		await runJob(db, "secrets", async () => {
 			const secrets = await resealSecrets(db, env, startedAt);
-			if (secrets) {
-				(secrets.unopened > 0 ? console.error : console.log)(
-					`secrets: primary=${secrets.primary} previous=${secrets.previous ?? "none"} resealed=${secrets.resealed} unopened=${secrets.unopened} left=${secrets.left} settled=${secrets.settled}`,
-				);
-			}
-		} catch {
-			console.error("secrets: failed");
-		}
-		try {
-			await sweepConnect();
-		} catch {
-			console.error("Track cleanup failed");
-		}
+			if (!secrets) return;
+			(secrets.unopened > 0 ? console.error : console.log)(
+				`secrets: primary=${secrets.primary} previous=${secrets.previous ?? "none"} resealed=${secrets.resealed} unopened=${secrets.unopened} left=${secrets.left} settled=${secrets.settled}`,
+			);
+			return secrets.unopened === 0;
+		});
+		await runJob(db, "track-cleanup", () => sweepConnect());
 	},
 } satisfies ExportedHandler<Cloudflare.Env>;

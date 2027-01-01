@@ -288,7 +288,9 @@ describe("the webhook's secret after SECRETS_KEY changed", () => {
 			if (!isSealer(sealer)) throw new Error("no sealer");
 			const sealed = await sealer.seal(`webhook:${world.workspaceId}`, "whsec_c2VjcmV0");
 			await world.guard.db
-				.prepare("INSERT INTO finding_webhook VALUES (?1, ?2, ?3, 0)")
+				.prepare(
+					"INSERT INTO finding_webhook (organization_id, url, secret_sealed, created_at) VALUES (?1, ?2, ?3, 0)",
+				)
 				.bind(world.workspaceId, HOOK, sealed)
 				.run();
 			await world.guard.runScheduled();

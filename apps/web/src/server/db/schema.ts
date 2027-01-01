@@ -3,4 +3,5 @@
 export * from "./auth-schema";
 export * from "./connections-schema";
 export * from "./deployment-schema";
+export * from "./jobs-schema";
 export * from "./webhooks-schema";

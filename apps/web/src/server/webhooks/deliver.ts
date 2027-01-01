@@ -42,26 +42,38 @@ const NEXT = `FROM finding WHERE ${UNTOLD} ORDER BY raised_at, id LIMIT ${FINDIN
  * Writes a call for each workspace with an address and untold findings. The call and the mark on
  * its findings are one batch, so a finding goes into one call only, however many runs overlap.
  */
-async function queue(db: Database, now: number): Promise<void> {
+async function queue(db: Database, now: number): Promise<number> {
 	const { results } = await db.$client
 		.prepare("SELECT organization_id FROM finding_webhook ORDER BY organization_id")
 		.all<{ organization_id: string }>();
+	let failed = 0;
 	for (const { organization_id: id } of results) {
-		await db.$client.batch([
-			db.$client
-				.prepare(
-					`INSERT INTO webhook_delivery
+		// One workspace's failure stops no other's calls.
+		try {
+			await queueOne(db, id, now);
+		} catch {
+			failed++;
+			console.error("webhook: a call could not be written");
+		}
+	}
+	return failed;
+}
+
+async function queueOne(db: Database, id: string, now: number): Promise<void> {
+	await db.$client.batch([
+		db.$client
+			.prepare(
+				`INSERT INTO webhook_delivery
 						(id, organization_id, findings, status, attempts, next_attempt_at, created_at, updated_at)
 					SELECT ?2, ?1, json_group_array(json_object('id', id, 'kind', kind, 'severity', severity,
 						'title', title, 'subject', subject)), 'pending', 0, ?3, ?3, ?3
 					FROM (SELECT id, kind, severity, title, subject ${NEXT}) HAVING COUNT(*) > 0`,
-				)
-				.bind(id, crypto.randomUUID(), now),
-			db.$client
-				.prepare(`UPDATE finding SET hooked_at = ?2 WHERE id IN (SELECT id ${NEXT})`)
-				.bind(id, now),
-		]);
-	}
+			)
+			.bind(id, crypto.randomUUID(), now),
+		db.$client
+			.prepare(`UPDATE finding SET hooked_at = ?2 WHERE id IN (SELECT id ${NEXT})`)
+			.bind(id, now),
+	]);
 }
 
 interface Claimed {
@@ -129,6 +141,22 @@ async function attempt(deps: DeliverDeps, id: string, now: number): Promise<bool
 			now,
 		)
 		.run();
+	// The owners are told of the first call given up, and again only after one has arrived.
+	if (answered.ok) {
+		await db.$client
+			.prepare(
+				"UPDATE finding_webhook SET gave_up_at = NULL, owners_told_at = NULL WHERE organization_id = ?1 AND gave_up_at IS NOT NULL",
+			)
+			.bind(claimed.organization_id)
+			.run();
+	} else if (status === "failed") {
+		await db.$client
+			.prepare(
+				"UPDATE finding_webhook SET gave_up_at = ?2 WHERE organization_id = ?1 AND gave_up_at IS NULL",
+			)
+			.bind(claimed.organization_id, now)
+			.run();
+	}
 	return answered.ok;
 }
 
@@ -139,9 +167,9 @@ async function attempt(deps: DeliverDeps, id: string, now: number): Promise<bool
 export async function deliverWebhooks(
 	deps: DeliverDeps,
 	now = Date.now(),
-): Promise<{ sent: number; failed: number }> {
+): Promise<{ sent: number; failed: number; unwritten: number }> {
 	const { db } = deps;
-	await queue(db, now);
+	const unwritten = await queue(db, now);
 	const { results } = await db.$client
 		.prepare(
 			`SELECT id FROM webhook_delivery WHERE status = 'pending' AND next_attempt_at <= ?1
@@ -149,7 +177,7 @@ export async function deliverWebhooks(
 		)
 		.bind(now + DUE_SOON_MS)
 		.all<{ id: string }>();
-	const done = { sent: 0, failed: 0 };
+	const done = { sent: 0, failed: 0, unwritten };
 	for (let from = 0; from < results.length; from += AT_ONCE) {
 		const outcomes = await Promise.allSettled(
 			results.slice(from, from + AT_ONCE).map(({ id }) => attempt(deps, id, now)),

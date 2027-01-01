@@ -55,14 +55,17 @@ export default {
 const OUTBOX = `
 import { WorkerEntrypoint } from "cloudflare:workers";
 const sent = [];
+let refusal = null;
 export default class Outbox extends WorkerEntrypoint {
 	async send(message) {
+		if (refusal) throw Object.assign(new Error("Synthetic refusal"), { code: refusal });
 		const messageId = "<" + crypto.randomUUID() + "@outbox.test>";
 		sent.push({ ...message, messageId });
 		if (this.env.AMBIGUOUS_EMAIL === message.to && /credential|account change/.test(message.subject)) throw new Error("Synthetic reply lost after acceptance");
 		return { messageId };
 	}
-	async fetch() {
+	async fetch(request) {
+		if (request.method === "POST") refusal = (await request.text()) || null;
 		return Response.json(sent);
 	}
 }
@@ -346,6 +349,10 @@ export async function startGuard(
 		async emails(): Promise<SentEmail[]> {
 			const response = await mf.dispatchFetch("http://outbox.test/");
 			return (await response.json()) as SentEmail[];
+		},
+		/** Makes Email Service refuse every message with this code, or take them again. */
+		async refuseEmail(code: string | null): Promise<void> {
+			await mf.dispatchFetch("http://outbox.test/", { method: "POST", body: code ?? "" });
 		},
 		/** The D1 database, for setting up state the app has no endpoint for. */
 		db,

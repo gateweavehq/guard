@@ -967,12 +967,12 @@ describe("a scan that fails", () => {
 });
 
 describe("the hourly run", () => {
-	it("scans at most 10 connections, oldest due first, and the rest next time", async () => {
+	it("scans at most 40 connections, oldest due first, says how many waited, and takes them next", async () => {
 		const world = await startWorld();
 		try {
 			const now = Date.now();
 			const ids: string[] = [];
-			for (let n = 0; n < 12; n++) {
+			for (let n = 0; n < 42; n++) {
 				const accountId = n.toString(16).padStart(32, "0");
 				const token = cloudflareToken(n);
 				world.upstream.addAccount(accountId, token, [insight(`i${n}`, "dmarc")]);
@@ -1012,14 +1012,17 @@ describe("the hourly run", () => {
 							.all()
 					).results as { id: string }[]
 				).map((row) => row.id);
-			expect(await scanned()).toEqual(ids.slice(0, 10));
+			expect(await scanned()).toEqual(ids.slice(0, 40));
 			expect(
 				world.upstream.seen.filter(
 					(seen) => seen.host === "cloudflare.test" && seen.path.endsWith("/insights"),
 				),
-			).toHaveLength(10);
+			).toHaveLength(40);
 			expect(
-				world.guard.logs.some((log) => log.message.includes('scans: {"scanned":10,"failed":0}')),
+				world.guard.logs.some((log) => log.message.includes('scans: {"scanned":40,"failed":0}')),
+			).toBe(true);
+			expect(
+				world.guard.logs.some((log) => log.message.includes("scans: 42 were due, 40 were taken")),
 			).toBe(true);
 
 			await world.guard.runScheduled(0, "0 * * * *");
