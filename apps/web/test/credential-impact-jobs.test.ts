@@ -114,3 +114,47 @@ it("fails the notifications when the credential impacts cannot be read for the a
 	await hourly();
 	expect(await state("notifications")).toBe("failed");
 });
+
+it("shows an active incident again after its connection was removed and added", async () => {
+	const repo = await optedIn();
+	repo.credentialImpact = JSON.stringify({
+		version: 1,
+		incidents: [
+			{
+				issue: "SEC-58",
+				revision: 1,
+				severity: "critical",
+				state: "active-exposure",
+				observedAt: new Date().toISOString(),
+				nextAction: "revoke-old-credential",
+				impact: [{ component: "site-deploy", dependency: "unknown", health: "reachable" }],
+			},
+		],
+	});
+	const found = () =>
+		world.guard.db
+			.prepare("SELECT connection_id, severity, resolved_at FROM finding WHERE fingerprint = ?1")
+			.bind("credential-incident:SEC-58")
+			.all();
+	await dueIn(-60_000);
+	await hourly();
+	const first = (await found()).results[0] as { connection_id: string };
+	expect(first).toBeDefined();
+
+	expect(
+		(await world.act(world.owner, { action: "remove", id: first.connection_id }, slug)).status,
+	).toBe(200);
+	expect((await found()).results).toEqual([]);
+	const made = await world.act<{ connection: ConnectionView }>(
+		world.owner,
+		{ action: "connect-github", repository: "acme/ops", token: githubToken(1) },
+		slug,
+	);
+	const { id } = made.body.connection;
+	await world.act(world.owner, { action: "credential-impact", id, enabled: true }, slug);
+	await dueIn(-60_000);
+	await hourly();
+	expect((await found()).results).toEqual([
+		{ connection_id: id, severity: "critical", resolved_at: null },
+	]);
+});

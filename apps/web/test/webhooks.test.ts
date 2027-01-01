@@ -320,3 +320,21 @@ describe("an account connected after the address was added", () => {
 		await t.world.guard.dispose();
 	});
 });
+
+describe("removing the address", () => {
+	let t: Awaited<ReturnType<typeof setUp>>;
+	beforeAll(async () => {
+		t = await setUp();
+	});
+	afterAll(async () => {
+		await t.world.guard.dispose();
+	});
+
+	it("is told how many calls still wait", async () => {
+		expect((await t.change({ action: "add", url: HOOK })).status).toBe(200);
+		t.receiver.status = 500;
+		await t.find([insight("w", "exposed_rdp_server", "w.example.com", "critical")]);
+		await t.run();
+		expect((await t.view()).text).toContain('"waiting":1');
+	});
+});

@@ -1164,3 +1164,41 @@ describe("the assistants a person allowed", () => {
 		}
 	});
 });
+
+describe("signing out everywhere", () => {
+	const refreshes = async (clientId: string, token: string) => {
+		const response = await fromAnAddress()(`${origin}/api/auth/oauth2/token`, {
+			method: "POST",
+			headers: { "content-type": "application/x-www-form-urlencoded", origin },
+			body: new URLSearchParams({
+				grant_type: "refresh_token",
+				refresh_token: token,
+				client_id: clientId,
+				resource: `${origin}/mcp`,
+			}),
+		});
+		return response.status === 200;
+	};
+
+	it("ends the access of connected assistants too", async () => {
+		const person = await world.stranger("olga");
+		const assistant = await assistantFor(person);
+		try {
+			await authApi("/revoke-sessions", person, {});
+			expect(await refreshes(assistant.clientId, assistant.refreshToken)).toBe(false);
+		} finally {
+			await assistant.client.close();
+		}
+	});
+
+	it("is not what ending one session does", async () => {
+		const person = await world.stranger("pia");
+		const assistant = await assistantFor(person);
+		try {
+			await authApi("/sign-out", person, {});
+			expect(await refreshes(assistant.clientId, assistant.refreshToken)).toBe(true);
+		} finally {
+			await assistant.client.close();
+		}
+	});
+});

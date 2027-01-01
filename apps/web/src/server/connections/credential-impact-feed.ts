@@ -21,6 +21,8 @@ const TITLES: Record<CredentialImpactIncident["state"], string> = {
 	resolved: "A credential incident has been resolved",
 };
 
+const ISSUE_LINK = "https://track.gateweave.com/gateweave/issue/";
+
 interface ClaimedFeed {
 	organization_id: string;
 	connection_id: string;
@@ -97,7 +99,7 @@ async function reportRow(
 		report: { ...incident, impact },
 		source,
 		title: TITLES[incident.state],
-		link: `https://track.gateweave.com/gateweave/issue/${incident.issue}`,
+		link: `${ISSUE_LINK}${incident.issue}`,
 		hash: Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""),
 	};
 }
@@ -185,6 +187,24 @@ const insertRevisions = `${newer}
 		END
 	FROM accepted`;
 
+// A revision outlives its connection, and only a higher one is accepted. So a finding that went with
+// a removed connection is written again from the newest stored revision, quietly.
+const restoreFindings = `INSERT INTO finding (id, organization_id, connection_id, fingerprint, source,
+		severity, kind, subject, title, url, first_seen_at, last_seen_at, raised_at, notified_at,
+		track_state, track_issue_key, track_issue_url, track_filed_at)
+	SELECT lower(hex(randomblob(16))), ?1, ?2, 'credential-incident:' || issue_key,
+		'credential-incident', json_extract(report_json, '$.severity'), 'credential-incident', issue_key,
+		json_extract(?9, '$."' || json_extract(report_json, '$.state') || '"'), ?10 || issue_key,
+		?8, ?8, ?8, ?8, 'filed', issue_key, ?10 || issue_key, ?8
+	FROM credential_impact_revision AS latest
+	WHERE organization_id = ?1 AND json_extract(report_json, '$.state') <> 'resolved'
+		AND revision = (
+			SELECT max(history.revision) FROM credential_impact_revision AS history
+			WHERE history.organization_id = ?1 AND history.issue_key = latest.issue_key
+		)
+		AND EXISTS (SELECT 1 FROM credential_impact_feed AS feed WHERE ${fence})
+	ON CONFLICT (organization_id, fingerprint) DO NOTHING`;
+
 type FeedScanDeps = ScanDeps & { settings: CredentialImpactSettings };
 type FeedScanResult = { scanned: number; failed: number };
 
@@ -269,9 +289,10 @@ export async function scanCredentialImpactDue(
 		const payload = JSON.stringify(rows);
 		if (performance.now() - started >= SCAN_LEASE_MS)
 			throw new Error("Credential impact scan lease expired");
-		const [, , released] = await db.$client.batch([
+		const [, , , released] = await db.$client.batch([
 			db.$client.prepare(upsertFindings).bind(...args, now, payload),
 			db.$client.prepare(insertRevisions).bind(...args, now, payload, commit),
+			db.$client.prepare(restoreFindings).bind(...args, now, JSON.stringify(TITLES), ISSUE_LINK),
 			finish,
 		]);
 		return { scanned: released?.meta.changes ?? 0, failed: 0 };

@@ -25,7 +25,7 @@ export async function viewWebhook(slug: string): Promise<WebhookView | null> {
 	const member = await currentMember(slug);
 	if (!member || !isAdminRole(member.membership.role)) return null;
 	const { workspaceId } = member.membership;
-	const [hook, last, givenUp] = await Promise.all([
+	const [hook, last, givenUp, waiting] = await Promise.all([
 		db.$client
 			.prepare("SELECT url FROM finding_webhook WHERE organization_id = ?1")
 			.bind(workspaceId)
@@ -47,6 +47,12 @@ export async function viewWebhook(slug: string): Promise<WebhookView | null> {
 			)
 			.bind(workspaceId)
 			.first<{ n: number }>(),
+		db.$client
+			.prepare(
+				"SELECT COUNT(*) AS n FROM webhook_delivery WHERE organization_id = ?1 AND status = 'pending'",
+			)
+			.bind(workspaceId)
+			.first<{ n: number }>(),
 	]);
 	return {
 		url: hook?.url ?? null,
@@ -54,6 +60,7 @@ export async function viewWebhook(slug: string): Promise<WebhookView | null> {
 			? { status: last.status, responseStatus: last.response_status, at: last.updated_at }
 			: null,
 		givenUp: givenUp?.n ?? 0,
+		waiting: waiting?.n ?? 0,
 	};
 }
 

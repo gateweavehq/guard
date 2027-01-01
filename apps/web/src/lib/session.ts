@@ -23,7 +23,7 @@ export const getSession = createServerFn({ method: "GET" }).handler(async () => 
  */
 export const getAccount = createServerFn({ method: "GET" }).handler(async () => {
 	const { getAuth, db, oidcProviderName } = await import("#/server/auth");
-	const { ownsServer } = await import("#/server/auth/deployment");
+	const { mustKeepAccount, nextOwner, ownsServer } = await import("#/server/auth/deployment");
 	const { legalLinks } = await import("#/server/legal");
 	const auth = getAuth();
 	const legal = legalLinks();
@@ -36,8 +36,11 @@ export const getAccount = createServerFn({ method: "GET" }).handler(async () => 
 	);
 	const { name, email } = found.user;
 	const ownsThisServer = await ownsServer(db, found.user.id);
+	// Only for an owner whose account can go: then somebody else comes to run the server.
+	const passesOn = ownsThisServer && !(await mustKeepAccount(db, found.user.id));
+	const heir = passesOn ? { next: await nextOwner(db, found.user.id) } : null;
 	return {
-		account: { name, email, hasPassword, ownsServer: ownsThisServer },
+		account: { name, email, hasPassword, ownsServer: ownsThisServer, heir },
 		legal,
 		provider: ownsThisServer ? oidcProviderName : null,
 	};
