@@ -267,6 +267,11 @@ export interface TrafficRead {
 	statements: D1PreparedStatement[];
 	/** The active zones the listing found, or null when it failed: Protection reads the same ones. */
 	zones: Zone[] | null;
+	/**
+	 * Every zone of the account in any status, when the listing was read whole (it fails rather than
+	 * stop short); absent when it failed.
+	 */
+	listed?: Zone[];
 }
 
 interface ConnectionRef {
@@ -626,5 +631,6 @@ export async function readConnectionTraffic(
 		retry: [...failures.values()].some(retryable),
 		statements,
 		zones,
+		listed,
 	};
 }

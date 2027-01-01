@@ -141,6 +141,39 @@ describe("asking the site about HTTPS and HSTS", () => {
 		expect([...outside, ...other]).toEqual([]);
 	});
 
+	it("shows a name whose zone left the account at low severity, and as it was once the zone is back", async () => {
+		const account = nextAccount();
+		const token = cloudflareToken(accounts);
+		const fake = world.upstream.addAccount(account, token, [
+			insight("hsts_not_enabled", "www.left.example"),
+		]);
+		world.upstream.addZone(account, "here.example");
+		const { connection } = await world.connectCloudflare(account, token);
+		const id = connection.id;
+		const left = {
+			resolved_at: null,
+			severity: "low",
+			site_note: "This name is not in a zone of this account any more.",
+		};
+		expect(await rows(id)).toMatchObject([left]);
+
+		// A zone in a status the list doesn't know fails the listing: then nothing changes.
+		world.upstream.addZone(account, "odd.example", { status: "odd" as never });
+		await world.scanDue([id]);
+		expect(await rows(id)).toMatchObject([left]);
+		fake.zones.pop();
+		await world.scanDue([id]);
+		expect(await rows(id)).toMatchObject([left]);
+
+		// Back in the account, in any status: asked again, and as Cloudflare says it.
+		site("www.left.example", bare);
+		world.upstream.addZone(account, "left.example");
+		await world.scanDue([id]);
+		expect(await rows(id)).toMatchObject([
+			{ resolved_at: null, severity: "moderate", site_note: expect.stringMatching(/^Seen at/) },
+		]);
+	});
+
 	it("keeps to its limit with 500 names, and takes the others at the next scan", async () => {
 		const names = Array.from({ length: 500 }, (_, n) => `n${n}.many.example`);
 		const asked = new Set<string>();
