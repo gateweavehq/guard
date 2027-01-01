@@ -128,6 +128,11 @@ interface Sent {
 	failed: number;
 	refused: number;
 	unknown: number;
+	/**
+	 * Failures on our side (AGT-420): a message not built, an answer that was lost or a refusal that
+	 * is not about the address. One address the mail service refuses or suppresses is not among them.
+	 */
+	ours: number;
 }
 
 /** Nobody has it, nobody may have it, and another try could work. */
@@ -140,6 +145,7 @@ const codeOf = (error: unknown) =>
 function countFailure(result: Sent, error: unknown) {
 	result.failed++;
 	const code = codeOf(error);
+	if (!code.startsWith("E_RECIPIENT_")) result.ours++;
 	if (code === "E_RECIPIENT_SUPPRESSED") return;
 	// Email Service names what it refused. Anything else may have gone out.
 	if (code.startsWith("E_") && code !== "E_INTERNAL_SERVER_ERROR") result.refused++;
@@ -155,7 +161,7 @@ async function sendTo(
 	build: (links: Links, recipient: Recipient) => Message | undefined | Promise<Message | undefined>,
 	settle?: (recipient: Recipient, outcome: DeliveryOutcome) => Promise<void>,
 ): Promise<Sent> {
-	const result: Sent = { sent: 0, failed: 0, refused: 0, unknown: 0 };
+	const result: Sent = { sent: 0, failed: 0, refused: 0, unknown: 0, ours: 0 };
 	for (const recipient of recipients) {
 		let outcome: DeliveryOutcome = "failed";
 		try {
@@ -180,12 +186,14 @@ async function sendTo(
 				// The message was not built, so nothing left.
 				result.failed++;
 				result.refused++;
+				result.ours++;
 			}
 		}
 		try {
 			await settle?.(recipient, outcome);
 		} catch {
 			console.error("Credential impact delivery status could not be recorded");
+			result.ours++;
 		}
 	}
 	return result;
@@ -210,9 +218,9 @@ function workspaceOf(db: Database, id: string): Promise<Workspace | null> {
 export async function sendAlerts(
 	deps: NotifyDeps,
 	now = Date.now(),
-): Promise<{ workspaces: number; sent: number; failed: number }> {
+): Promise<{ workspaces: number; sent: number; failed: number; ours: number }> {
 	const { db, mailer } = deps;
-	if (!mailer) return { workspaces: 0, sent: 0, failed: 0 };
+	if (!mailer) return { workspaces: 0, sent: 0, failed: 0, ours: 0 };
 	const stale = now - ALERT_STALE_MS;
 	const { results } = await db.$client
 		.prepare(
@@ -229,11 +237,14 @@ export async function sendAlerts(
 		.bind(stale)
 		.all<{ organization_id: string }>();
 	let impactId: string | undefined;
+	// Credential impacts that could not be read or claimed: our side, so the job fails (AGT-420).
+	let ours = 0;
 	if (deps.credentialImpact) {
 		try {
 			impactId = await impactWorkspace(db, deps.credentialImpact, now);
 		} catch {
 			console.error("Credential impact alert eligibility could not be read");
+			ours++;
 		}
 	}
 	const candidates = new Set([...results, ...changed].map((row) => row.organization_id));
@@ -303,6 +314,7 @@ export async function sendAlerts(
 						now,
 					).catch(() => {
 						console.error("Credential impact alerts could not be claimed");
+						ours++;
 						return undefined;
 					})
 				: undefined;
@@ -357,6 +369,7 @@ export async function sendAlerts(
 		);
 		sent += outcome.sent;
 		failed += outcome.failed;
+		ours += outcome.ours;
 		if (nobodyTookIt(outcome)) {
 			// The claim carries this run's time, so only what this run claimed is given back.
 			await db.$client.batch([
@@ -378,7 +391,7 @@ export async function sendAlerts(
 			]);
 		}
 	}
-	return { workspaces, sent, failed };
+	return { workspaces, sent, failed, ours };
 }
 
 /** The week's numbers for one workspace. */
@@ -465,9 +478,9 @@ export async function digestNumbers(
 export async function sendDigests(
 	deps: NotifyDeps,
 	time = Date.now(),
-): Promise<{ workspaces: number; sent: number; failed: number }> {
+): Promise<{ workspaces: number; sent: number; failed: number; ours: number }> {
 	const { db, mailer } = deps;
-	if (!mailer || !digestIsDue(time)) return { workspaces: 0, sent: 0, failed: 0 };
+	if (!mailer || !digestIsDue(time)) return { workspaces: 0, sent: 0, failed: 0, ours: 0 };
 	const week = isoWeek(time);
 	const { results } = await db.$client
 		.prepare("SELECT DISTINCT organization_id FROM connection ORDER BY organization_id")
@@ -475,6 +488,7 @@ export async function sendDigests(
 	let workspaces = 0;
 	let sent = 0;
 	let failed = 0;
+	let ours = 0;
 	for (const { organization_id: id } of results) {
 		const claim = await db.$client
 			.prepare(
@@ -495,6 +509,7 @@ export async function sendDigests(
 		);
 		sent += outcome.sent;
 		failed += outcome.failed;
+		ours += outcome.ours;
 		if (nobodyTookIt(outcome)) {
 			await db.$client
 				.prepare(
@@ -504,7 +519,7 @@ export async function sendDigests(
 				.run();
 		}
 	}
-	return { workspaces, sent, failed };
+	return { workspaces, sent, failed, ours };
 }
 
 /**
@@ -514,9 +529,9 @@ export async function sendDigests(
 export async function sendWebhookNotices(
 	deps: NotifyDeps,
 	now = Date.now(),
-): Promise<{ sent: number; failed: number }> {
+): Promise<{ sent: number; failed: number; ours: number }> {
 	const { db, mailer, origin } = deps;
-	const total = { sent: 0, failed: 0 };
+	const total = { sent: 0, failed: 0, ours: 0 };
 	if (!mailer) return total;
 	const { results } = await db.$client
 		.prepare(
@@ -546,7 +561,7 @@ export async function sendWebhookNotices(
 			workspace: workspace.name,
 			settings: origin && `${origin}/${encodeURIComponent(workspace.slug)}/settings/notifications`,
 		});
-		const outcome: Sent = { sent: 0, failed: 0, refused: 0, unknown: 0 };
+		const outcome: Sent = { sent: 0, failed: 0, refused: 0, unknown: 0, ours: 0 };
 		for (const owner of owners.filter((one) => toRole(one.role) === "owner")) {
 			try {
 				const answer = await mailer.send({ to: owner.email, ...message });
@@ -557,6 +572,7 @@ export async function sendWebhookNotices(
 		}
 		total.sent += outcome.sent;
 		total.failed += outcome.failed;
+		total.ours += outcome.ours;
 		if (nobodyTookIt(outcome)) {
 			await db.$client
 				.prepare("UPDATE finding_webhook SET owners_told_at = NULL WHERE organization_id = ?1")

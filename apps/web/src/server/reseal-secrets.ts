@@ -271,3 +271,16 @@ export async function resealSecrets(
 		primary.firstSeen <= startedAt - 3_600_000;
 	return done;
 }
+
+/** Whether anything is sealed: without a usable key, none of it can be opened (AGT-420). */
+export async function anySealed(db: Database): Promise<boolean> {
+	const row = await db.$client
+		.prepare(
+			`SELECT 1 AS n WHERE EXISTS (SELECT 1 FROM connection)
+				OR EXISTS (SELECT 1 FROM track_integration WHERE key_sealed IS NOT NULL)
+				OR EXISTS (SELECT 1 FROM track_source WHERE key_sealed IS NOT NULL)
+				OR EXISTS (SELECT 1 FROM finding_webhook WHERE secret_sealed IS NOT NULL)`,
+		)
+		.first();
+	return !!row;
+}

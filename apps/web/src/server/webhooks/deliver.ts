@@ -167,7 +167,7 @@ async function attempt(deps: DeliverDeps, id: string, now: number): Promise<bool
 export async function deliverWebhooks(
 	deps: DeliverDeps,
 	now = Date.now(),
-): Promise<{ sent: number; failed: number; unwritten: number }> {
+): Promise<{ sent: number; failed: number; unwritten: number; broken: number }> {
 	const { db } = deps;
 	const unwritten = await queue(db, now);
 	const { results } = await db.$client
@@ -177,13 +177,18 @@ export async function deliverWebhooks(
 		)
 		.bind(now + DUE_SOON_MS)
 		.all<{ id: string }>();
-	const done = { sent: 0, failed: 0, unwritten };
+	// `broken`: attempts that threw, on our side (D1, a claim). A receiver that answers badly is
+	// `failed` only: its workspace's matter, shown and mailed to its owners (AGT-420).
+	const done = { sent: 0, failed: 0, unwritten, broken: 0 };
 	for (let from = 0; from < results.length; from += AT_ONCE) {
 		const outcomes = await Promise.allSettled(
 			results.slice(from, from + AT_ONCE).map(({ id }) => attempt(deps, id, now)),
 		);
 		for (const one of outcomes) {
-			if (one.status === "rejected" || one.value === false) done.failed++;
+			if (one.status === "rejected") {
+				done.failed++;
+				done.broken++;
+			} else if (one.value === false) done.failed++;
 			else if (one.value) done.sent++;
 		}
 	}

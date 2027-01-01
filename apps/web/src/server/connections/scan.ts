@@ -790,10 +790,7 @@ async function apply(
  * last scan never finished goes behind the others, so that it cannot hold them up every hour. A
  * connection another scan holds is left to it.
  */
-export async function scanDue(
-	deps: ScanDeps,
-	now = Date.now(),
-): Promise<{ scanned: number; failed: number }> {
+export async function scanDue(deps: ScanDeps, now = Date.now()): Promise<ScansDone> {
 	const due = "next_scan_at <= ?1 AND (scan_started_at IS NULL OR scan_started_at < ?2)";
 	const { results } = await deps.db.$client
 		.prepare(
@@ -806,20 +803,51 @@ export async function scanDue(
 	let taken = 0;
 	let scanned = 0;
 	let failed = 0;
+	let worked = 0;
+	let ours = 0;
 	for (const { id } of results) {
 		if (Date.now() - started >= SCAN_BUDGET_MS) break;
 		taken++;
 		try {
 			const run = await runScan(deps, id, { onlyDue: true, now });
-			if (run.state !== "recorded") continue;
+			if (run.state === "held") continue;
+			if (run.state === "unrecorded") {
+				ours++;
+				continue;
+			}
 			scanned++;
-			if (run.result.outcome !== "ok") failed++;
+			if (run.result.outcome === "ok") worked++;
+			else {
+				failed++;
+				if (run.result.outcome === "unreadable") ours++;
+			}
 		} catch (error) {
 			failed++;
+			ours++;
 			console.error(`scan: claim ${error instanceof Error ? error.name : "failure"}`);
 		}
 	}
 	const total = results[0]?.total ?? 0;
 	if (total > taken) console.warn(`scans: ${total} were due, ${taken} were taken`);
-	return { scanned, failed };
+	return { scanned, failed, worked, ours };
+}
+
+/** What one run of the scans did. `ours` failed on our side: a token that would not open, a scan
+ * that could not be written or claimed. */
+export interface ScansDone {
+	scanned: number;
+	failed: number;
+	worked: number;
+	ours: number;
+}
+
+/**
+ * How the scans job went (AGT-420): failed when our side failed one, or when three or more were
+ * scanned and none worked. One connection whose own token or service refused it stays that
+ * connection's matter, shown on its page. IDLE when nothing was scanned.
+ */
+export function scansWent(done: ScansDone): boolean | "idle" {
+	if (done.ours > 0) return false;
+	if (done.scanned === 0) return "idle";
+	return !(done.scanned >= 3 && done.worked === 0);
 }

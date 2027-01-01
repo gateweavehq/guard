@@ -152,6 +152,11 @@ describe("hourly Track reporting", () => {
 		expect(world.guard.logs.some(({ message }) => message.startsWith("d1: a query failed"))).toBe(
 			true,
 		);
+		// The report that threw was our side's: the job failed, the other connection still went (AGT-420).
+		const job = await db
+			.prepare("SELECT ok FROM job_run WHERE name = 'reports'")
+			.first<{ ok: number }>();
+		expect(job?.ok).toBe(0);
 	});
 
 	it("reports at most 20 connections, never-answered and oldest first", async () => {
