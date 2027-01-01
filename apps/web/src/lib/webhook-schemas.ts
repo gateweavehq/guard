@@ -9,4 +9,6 @@ export interface WebhookView {
 	} | null;
 	/** Calls of the last week that never arrived and were given up after a day. */
 	givenUp: number;
+	/** Calls that have not arrived yet. Removing the address drops them. */
+	waiting: number;
 }

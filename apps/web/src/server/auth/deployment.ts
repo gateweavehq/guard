@@ -96,6 +96,20 @@ export async function ownsServer(db: Database, userId: string): Promise<boolean>
 	return row !== undefined;
 }
 
+/**
+ * Who runs an open server once its owner's account goes, as the trigger
+ * `deployment_hands_over_its_owner` picks: the oldest of the other accounts, or null for none yet.
+ */
+export async function nextOwner(
+	db: Database,
+	ownerId: string,
+): Promise<{ name: string; email: string } | null> {
+	const row = await db.get<{ name: string; email: string }>(
+		sql`SELECT name, email FROM user WHERE id <> ${ownerId} ORDER BY created_at, id LIMIT 1`,
+	);
+	return row ?? null;
+}
+
 /** Whether sign-up is closed and this person is who runs the server. */
 export async function mustKeepAccount(db: Database, userId: string): Promise<boolean> {
 	const { deployment } = schema;

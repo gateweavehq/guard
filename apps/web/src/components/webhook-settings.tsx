@@ -5,6 +5,7 @@ import { DateTime } from "#/components/time";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
+import { ConfirmDialog } from "#/components/workspace/confirm-dialog";
 import { useWorkspace } from "#/components/workspace/context";
 import { changeWebhook, type WebhookView } from "#/lib/webhooks";
 
@@ -20,6 +21,16 @@ const TEXT = {
 	secret: "Signing secret. Copy it now: it is not shown again.",
 	tested: "The receiver accepted the test.",
 	removed: "Removed.",
+	rotateTitle: "Change the signing secret?",
+	rotateBody:
+		"The old secret stops working at once. The receiver can't check a call until it has the new one.",
+	removeTitle: "Remove the address?",
+	removeBody: (waiting: number) =>
+		`Guard stops calling this address, and its signing secret is gone. ${
+			waiting === 0
+				? "No call is waiting."
+				: `${waiting} waiting ${waiting === 1 ? "call is" : "calls are"} dropped, and what ${waiting === 1 ? "it names" : "they name"} is not sent again.`
+		}`,
 	delivered: (when: string) => `The last call arrived on ${when}.`,
 	pending: (when: string) =>
 		`The last call did not arrive (${when}). Guard tries again for a day, with longer pauses.`,
@@ -33,6 +44,7 @@ export function WebhookSettings({ view }: { view: WebhookView }) {
 	const [url, setUrl] = useState("");
 	const [secret, setSecret] = useState<string | null>(null);
 	const [pending, setPending] = useState(false);
+	const [asking, setAsking] = useState<"rotate" | "remove" | null>(null);
 
 	async function run(change: Parameters<typeof changeWebhook>[1], saved?: string) {
 		setPending(true);
@@ -79,18 +91,10 @@ export function WebhookSettings({ view }: { view: WebhookView }) {
 						>
 							{TEXT.test}
 						</Button>
-						<Button
-							variant="outline"
-							disabled={pending}
-							onClick={() => void run({ action: "rotate" })}
-						>
+						<Button variant="outline" disabled={pending} onClick={() => setAsking("rotate")}>
 							{TEXT.rotate}
 						</Button>
-						<Button
-							variant="outline"
-							disabled={pending}
-							onClick={() => void run({ action: "remove" }, TEXT.removed)}
-						>
+						<Button variant="outline" disabled={pending} onClick={() => setAsking("remove")}>
 							{TEXT.remove}
 						</Button>
 					</div>
@@ -113,6 +117,26 @@ export function WebhookSettings({ view }: { view: WebhookView }) {
 						</Button>
 					</div>
 				</form>
+			)}
+			{asking === "rotate" && (
+				<ConfirmDialog
+					title={TEXT.rotateTitle}
+					confirmLabel={TEXT.rotate}
+					onConfirm={() => run({ action: "rotate" })}
+					onClose={() => setAsking(null)}
+				>
+					{TEXT.rotateBody}
+				</ConfirmDialog>
+			)}
+			{asking === "remove" && (
+				<ConfirmDialog
+					title={TEXT.removeTitle}
+					confirmLabel={TEXT.remove}
+					onConfirm={() => run({ action: "remove" }, TEXT.removed)}
+					onClose={() => setAsking(null)}
+				>
+					{TEXT.removeBody(view.waiting)}
+				</ConfirmDialog>
 			)}
 			{secret && (
 				<div role="status" className="space-y-1 rounded-lg border p-4">

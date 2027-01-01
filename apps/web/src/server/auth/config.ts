@@ -261,6 +261,12 @@ export function createAuth(config: AuthConfig) {
 				}
 			}),
 			after: createAuthMiddleware(async (ctx) => {
+				// Everywhere means the connected assistants too. Ending one session leaves them be.
+				if (ctx.path === "/revoke-sessions") {
+					const signedOut = ctx.context.session?.user.id;
+					if (signedOut) await endAllGrants(config.db, signedOut);
+					return;
+				}
 				if (ctx.path !== "/change-password") return;
 				// The email first: the password has changed whatever happens next.
 				await ctx.context.runInBackgroundOrAwait(

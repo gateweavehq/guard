@@ -32,7 +32,8 @@ function AccountPage() {
 			<main className="mx-auto max-w-lg space-y-4 p-6 pt-24">
 				<h1 className="text-xl font-semibold tracking-tight">You are signed out everywhere</h1>
 				<p className="text-sm text-muted-foreground">
-					Every session of this account has ended, here and anywhere else.
+					Every session of this account has ended, here and anywhere else. A connected AI assistant
+					has to be allowed again.
 				</p>
 				<Button variant="outline" size="sm" asChild>
 					<a href="/login">Back to sign-in</a>
@@ -76,6 +77,7 @@ function AccountPage() {
 			<DeleteAccount
 				email={account.email}
 				hasPassword={account.hasPassword}
+				heir={account.heir}
 				onDeleted={() => setDeleted(true)}
 			/>
 
@@ -330,7 +332,9 @@ function SignOutEverywhere({ onSignedOut }: { onSignedOut: () => void }) {
 			</h2>
 			<div className="space-y-2 rounded-lg border p-4">
 				<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-					<p className="text-sm text-muted-foreground">Ends every session, this one too.</p>
+					<p className="text-sm text-muted-foreground">
+						Ends every session, this one too, and the access of every AI assistant you connected.
+					</p>
 					<LiveButton variant="outline" size="sm" disabled={pending} onClick={endThem}>
 						Sign out everywhere
 					</LiveButton>
@@ -353,10 +357,13 @@ function SignOutEverywhere({ onSignedOut }: { onSignedOut: () => void }) {
 function DeleteAccount({
 	email,
 	hasPassword,
+	heir,
 	onDeleted,
 }: {
 	email: string;
 	hasPassword: boolean;
+	/** Set where this account runs the server and can be deleted. */
+	heir: { next: { name: string; email: string } | null } | null;
 	onDeleted: () => void;
 }) {
 	const router = useRouter();
@@ -391,6 +398,13 @@ function DeleteAccount({
 			<h2 id="delete-heading" className="text-sm font-semibold">
 				Delete account
 			</h2>
+			{heir && (
+				<p className="break-words text-sm text-muted-foreground">
+					{heir.next
+						? `You run this server. If you delete this account, ${heir.next.name} (${heir.next.email}) runs it next.`
+						: "You run this server. If you delete this account, nobody runs it. The next account made will run it."}
+				</p>
+			)}
 			{open ? (
 				<form onSubmit={onSubmit} className="space-y-4 rounded-lg border p-4">
 					<p className="text-sm text-muted-foreground">
