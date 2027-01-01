@@ -49,3 +49,16 @@ describe("a page that failed to load", () => {
 		expect(html).not.toContain("Failed to get session");
 	});
 });
+
+describe("a page opened before a release (WEB-366)", () => {
+	it("asks for a reload, not a retry, when it calls a server function of an older build", () => {
+		const html = shown(new Error("Server function info not found"));
+
+		expect(html).toContain("Reload the page");
+		expect(html).not.toContain("Try again");
+	});
+
+	it("keeps Try again for any other failure", () => {
+		expect(shown(new Error("Scan not found"))).toContain("Try again");
+	});
+});
