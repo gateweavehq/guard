@@ -547,6 +547,26 @@ describe("a server that has an owner", () => {
 			).toEqual(["long@tail.test"]);
 		});
 
+		it("finds a note in any alphabet, as typed or without accents, words in any order", async () => {
+			await allow(guard, owner, "words@alphabets.test", "Çiçek İzmir, กรุงเทพ ทีมขาย, 北京 团队");
+			for (const q of [
+				"Çiçek",
+				"İzmir",
+				"izmir cicek",
+				"ทีมขาย กรุงเทพ",
+				"团队 北京",
+				"alphabets.test cicek",
+			]) {
+				const found = await listing(guard, owner, { q });
+				expect(
+					found.entries.map((row) => row.entry),
+					q,
+				).toEqual(["words@alphabets.test"]);
+				expect(found.matching, q).toBe(1);
+			}
+			expect((await listing(guard, owner, { q: "cicek nobody" })).matching).toBe(0);
+		});
+
 		it("holds the list to 5,000 entries, in the page and in the database", async () => {
 			const total = (await listing(guard, owner)).total;
 			await guard.db

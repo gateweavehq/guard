@@ -8,6 +8,7 @@ import { signUpEntry, signUpNote } from "../../lib/sign-up-allow-input";
 import type { Database } from "../db";
 import { schema } from "../db";
 import { refusedBy } from "../db/query-failure";
+import { holdsWords } from "../search-text";
 import { senderMayStillInvite } from "./invitation-sender";
 
 // "Who owns a server" in docs/architecture.md. The triggers in `0002_sign_up_hold.sql` hold this however
@@ -214,35 +215,40 @@ export function deploymentPlugin({ db, hasProvider }: DeploymentConfig) {
 						}),
 						ctx.query ?? {},
 					);
-					// instr, not LIKE: D1 refuses a pattern over 50 bytes, and the text means itself, not % or _.
-					const matching = q
-						? sql`(instr(lower(${allow.entry}), lower(${q})) > 0 or instr(lower(coalesce(${allow.note}, '')), lower(${q})) > 0)`
-						: sql`1`;
-					const [settings, total, found, rows] = await Promise.all([
+					const [settings, all] = await Promise.all([
 						db
 							.select({ signUp: deployment.signUp, trustProvider: deployment.trustProvider })
 							.from(deployment)
 							.get(),
-						db.select({ n: count() }).from(allow).get(),
-						db.select({ n: count() }).from(allow).where(matching).get(),
-						db.all<Row>(sql`
-							SELECT entry, note, added_at AS addedAt,
-								CASE WHEN substr(entry, 1, 1) = '@'
-									THEN EXISTS (SELECT 1 FROM user WHERE ${DOMAIN_OF_EMAIL} = sign_up_allow.entry)
-									ELSE EXISTS (SELECT 1 FROM user WHERE email = sign_up_allow.entry)
-								END AS hasAccount
-							FROM sign_up_allow
-							WHERE ${matching}
-							ORDER BY added_at DESC, entry
-							LIMIT ${PAGE_SIZE} OFFSET ${offset ?? 0}
-						`),
+						// Compared here: SQLite's lower() leaves "Ç" as it is. The list is capped.
+						db.all<{ entry: string; note: string | null }>(
+							sql`SELECT entry, note FROM sign_up_allow ORDER BY added_at DESC, entry`,
+						),
 					]);
+					const found = q
+						? all.filter(({ entry, note }) => holdsWords(q, [entry, note ?? ""]))
+						: all;
+					const from = offset ?? 0;
+					// One parameter: D1 takes no more than 100.
+					const page = JSON.stringify(
+						found.slice(from, from + PAGE_SIZE).map(({ entry }) => entry),
+					);
+					const rows = await db.all<Row>(sql`
+						SELECT entry, note, added_at AS addedAt,
+							CASE WHEN substr(entry, 1, 1) = '@'
+								THEN EXISTS (SELECT 1 FROM user WHERE ${DOMAIN_OF_EMAIL} = sign_up_allow.entry)
+								ELSE EXISTS (SELECT 1 FROM user WHERE email = sign_up_allow.entry)
+							END AS hasAccount
+						FROM sign_up_allow
+						WHERE entry IN (SELECT value FROM json_each(${page}))
+						ORDER BY added_at DESC, entry
+					`);
 					return {
 						signUp: settings?.signUp ?? "closed",
 						trustProvider: settings?.trustProvider ?? false,
 						hasProvider,
-						total: total?.n ?? 0,
-						matching: found?.n ?? 0,
+						total: all.length,
+						matching: found.length,
 						max: MAX_ALLOW_ENTRIES,
 						entries: rows.map((row) => ({
 							entry: row.entry,

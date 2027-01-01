@@ -7,8 +7,9 @@ import { SearchDialog, type SearchGroup } from "./search-dialog";
 
 /** The search's words, here so that translating them takes one place. */
 const TEXT = {
-	placeholder: "Search findings or go to…",
-	description: "Go to a page or a setting, or look for a text in the findings.",
+	placeholder: "Search open findings or go to…",
+	description: "Go to a page or a setting, or look for a text in the open findings.",
+	openOnly: "Open only",
 	pages: "Pages",
 	start: "Start",
 	settings: "Settings",
@@ -73,6 +74,7 @@ export function WorkspaceSearch({ onClose }: { onClose: () => void }) {
 				id: "findings-text",
 				label: TEXT.findings(text),
 				icon: Search,
+				hint: TEXT.openOnly,
 				run: () =>
 					void navigate({
 						to: "/$workspace/findings",

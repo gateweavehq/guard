@@ -6,6 +6,7 @@ import {
 	type FindingGroupView,
 	type FindingView,
 	MAX_DISMISS_REASON,
+	MAX_FINDINGS_SEARCH,
 	type ProtectionPage,
 	type ScanSummary,
 	SEVERITIES,
@@ -299,6 +300,14 @@ export function createGuardServer(access: GuardAccess): McpServer {
 					.describe("open (the default), resolved (gone at the last scan) or dismissed."),
 				severity: z.enum(SEVERITIES).optional(),
 				source: z.enum(SOURCES).optional(),
+				q: z
+					.string()
+					.min(1)
+					.max(MAX_FINDINGS_SEARCH)
+					.optional()
+					.describe(
+						"Words that the title, site, kind or connection name has to hold, all of them, in any order. Case and accents do not count.",
+					),
 				kind: z
 					.string()
 					.min(1)
@@ -355,7 +364,12 @@ export function createGuardServer(access: GuardAccess): McpServer {
 					? await findConnection(workspace, input.connection)
 					: undefined;
 				const { total, members, groups } = await workspace.findings(
-					{ status: input.status, severity: input.severity, source: input.source },
+					{
+						status: input.status,
+						severity: input.severity,
+						source: input.source,
+						q: input.q,
+					},
 					{
 						limit,
 						offset,
