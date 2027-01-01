@@ -14,6 +14,7 @@ import type { Mailer } from "../email/mailer";
 import { invitationEmail, passwordResetEmail, verificationEmail } from "../email/templates";
 import { endAllGrants } from "../mcp/grants";
 import { changedUserId, tellOfChangedPassword, validName, validRename } from "./account-changes";
+import { confirmAddress, confirmationLink } from "./confirm-address";
 import { deleteAccount } from "./delete-account";
 import {
 	deploymentPlugin,
@@ -32,6 +33,7 @@ import {
 } from "./oidc-sign-in";
 import { passwordTries, tellOfSpentTries } from "./password-tries";
 import { passwordResetLink } from "./reset-link";
+import { endOtherWaysIn } from "./reset-unconfirmed";
 import { sessionOf } from "./session-of";
 
 export interface AuthConfig {
@@ -128,7 +130,11 @@ export function createAuth(config: AuthConfig) {
 			// the kind `docs/self-hosting.md` says to make by hand on a server with no email.
 			revokeSessionsOnPasswordReset: true,
 			// Connected assistants hold access of their own, which ends with the sessions.
-			onPasswordReset: async ({ user }) => endAllGrants(config.db, user.id),
+			onPasswordReset: async ({ user }) => {
+				await endAllGrants(config.db, user.id);
+				// Without email no address is ever confirmed, so there this would say nothing.
+				if (mailer && !user.emailVerified) await endOtherWaysIn(config.db, user.id);
+			},
 			...(mailer && {
 				sendResetPassword: async ({ user, url }) => {
 					await mailer.send({
@@ -204,10 +210,12 @@ export function createAuth(config: AuthConfig) {
 		],
 		emailVerification: mailer && {
 			sendVerificationEmail: async ({ user, url }) => {
-				await mailer.send({ to: user.email, ...verificationEmail({ url }) });
+				await mailer.send({
+					to: user.email,
+					...verificationEmail({ url: confirmationLink(url) }),
+				});
 			},
 			sendOnSignUp: true,
-			autoSignInAfterVerification: true,
 			expiresIn: VERIFICATION_LIFETIME_SECONDS,
 		},
 		hooks: {
@@ -331,6 +339,7 @@ export function createAuth(config: AuthConfig) {
 					},
 				},
 			}),
+			confirmAddress(),
 			deleteAccount({
 				db: config.db,
 				mailer,
