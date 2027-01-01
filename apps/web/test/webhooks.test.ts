@@ -321,6 +321,31 @@ describe("an account connected after the address was added", () => {
 	});
 });
 
+describe("a call that could not be sent", () => {
+	it("waits, and does not count as the receiver failing", async () => {
+		const t = await setUp();
+		try {
+			expect((await t.change({ action: "add", url: HOOK })).status).toBe(200);
+			await t.world.guard.db.prepare("UPDATE finding_webhook SET secret_sealed = 'broken'").run();
+			await t.find([insight("a", "exposed_rdp_server", "a.example.com", "critical")]);
+			for (const hour of [0, 1, 25, 30]) await t.run(hour);
+			expect(t.calls).toHaveLength(0);
+			const { db } = t.world.guard;
+			expect(
+				await db.prepare("SELECT status, response_status FROM webhook_delivery").first(),
+			).toEqual({ status: "pending", response_status: null });
+			expect(await db.prepare("SELECT gave_up_at FROM finding_webhook").first("gave_up_at")).toBe(
+				null,
+			);
+			expect(await db.prepare("SELECT ok FROM job_run WHERE name = 'webhooks'").first("ok")).toBe(
+				0,
+			);
+		} finally {
+			await t.world.guard.dispose();
+		}
+	});
+});
+
 describe("removing the address", () => {
 	let t: Awaited<ReturnType<typeof setUp>>;
 	beforeAll(async () => {

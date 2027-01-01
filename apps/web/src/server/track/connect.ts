@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { offsetTimestamp } from "@gateweave/guard-scan";
 import { getRequestHeaders } from "@tanstack/react-start/server";
-import { and, eq, exists, gt, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, exists, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 import { isAdminRole } from "../../lib/roles";
 import { currentMember } from "../access";
@@ -313,9 +313,15 @@ async function claimUndo(workspace: string, hash: string, recovery?: Recovery) {
 			.where(mine);
 }
 
+/** False when a source Guard made in Track is still there with a live key. */
 export async function sweepConnect() {
 	const now = Date.now();
-	await db.delete(attempts).where(lte(attempts.undoUntil, now));
+	const expired = await db
+		.delete(attempts)
+		.where(lte(attempts.undoUntil, now))
+		.returning({ status: attempts.status, undoSealed: attempts.undoSealed });
+	// Past its deadline an undo can no longer be tried, so this run is the last to say so.
+	const abandoned = expired.some((row) => row.status !== "saved" && row.undoSealed);
 	const due = lte(attempts.expiresAt, now);
 	await db.delete(attempts).where(and(eq(attempts.status, "saved"), due));
 	await db
@@ -341,4 +347,22 @@ export async function sweepConnect() {
 		)
 		.limit(25);
 	for (const row of rows) await claimUndo(row.workspace, row.hash);
+	const unfinished = await db
+		.select({ hash: attempts.stateHash })
+		.from(attempts)
+		.where(
+			and(
+				eq(attempts.status, "undoing"),
+				or(
+					gt(attempts.undoAttempts, 0),
+					inArray(
+						attempts.stateHash,
+						rows.map((row) => row.hash),
+					),
+				),
+			),
+		)
+		.limit(1)
+		.get();
+	return !abandoned && !unfinished;
 }

@@ -270,6 +270,26 @@ describe("connecting a Track source by approval", () => {
 		expect(await attempt()).toBeNull();
 	});
 
+	it("says that a source it could not remove is still there, on the page and in the job", async () => {
+		const track = world.upstream.track;
+		track.behaviour.undoStatus = 500;
+		await world.guard.db
+			.prepare(
+				"CREATE TRIGGER refuse_source BEFORE INSERT ON track_source BEGIN SELECT RAISE(ABORT,'refused'); END",
+			)
+			.run();
+		expect(await finish(await start())).toContain(refused);
+		const jobOk = () =>
+			world.guard.db.prepare("SELECT ok FROM job_run WHERE name = 'track-cleanup'").first("ok");
+		await world.guard.runScheduled();
+		expect(await jobOk()).toBe(0);
+		expect((await world.trackPage()).body.unremoved).toEqual([{ name: "Production", address }]);
+		track.behaviour.undoStatus = 200;
+		await world.guard.runScheduled();
+		expect(await jobOk()).toBe(1);
+		expect((await world.trackPage()).body.unremoved).toEqual([]);
+	});
+
 	it("reports success when D1 loses the acknowledgement after committing the save", async () => {
 		let lost = false;
 		observe = async (phase) => {

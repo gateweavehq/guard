@@ -36,6 +36,8 @@ const TEXT = {
 	reconnect:
 		"Connecting again replaces this key. The old source stays in Track until you delete it there.",
 	failed: "Track was not connected",
+	unremoved: (name: string, address: string) =>
+		`Guard could not yet remove the source “${name}” that it made in Track at ${address}. Its key still works. Guard tries again; you can also delete the source in Track’s Settings › Sources.`,
 	sourceSaved: "Source key saved.",
 	lastAnswer: (answer: string) => (when: string) => `Last answer: ${answer} · ${when}`,
 	awaiting: "Waiting for a finding to report.",
@@ -108,7 +110,7 @@ export const Route = createFileRoute("/$workspace/settings/track")({
 });
 
 function TrackPage() {
-	const { sealingProblem, integration, sources, guardOrigin, sourceAddress } =
+	const { sealingProblem, integration, sources, guardOrigin, sourceAddress, unremoved } =
 		Route.useLoaderData();
 	const admin = isAdminRole(useMyRole());
 
@@ -120,6 +122,15 @@ function TrackPage() {
 				</h2>
 				<p className="text-sm text-muted-foreground">{TEXT.intro}</p>
 			</div>
+			{unremoved.map((source) => (
+				<p
+					key={`${source.address} ${source.name}`}
+					role="note"
+					className="rounded-lg border p-4 text-sm"
+				>
+					{TEXT.unremoved(source.name, source.address)}
+				</p>
+			))}
 			{admin ? (
 				sealingProblem ? (
 					<div role="note" className="space-y-1 rounded-lg border p-4 text-sm">

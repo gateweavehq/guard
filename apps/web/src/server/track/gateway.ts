@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import * as v from "valibot";
 import { isAdminRole } from "../../lib/roles";
 import { TrackAction } from "../../lib/track-input";
@@ -59,6 +59,19 @@ export async function listTrack(slug: string): Promise<TrackPage | null> {
 		sealingProblem: isSealer(sealer) ? null : sealer.unavailable,
 		guardOrigin: appOrigin(),
 		sourceAddress: row?.sourceMode ? row.address : null,
+		unremoved: isAdminRole(role)
+			? await db
+					.select({ name: schema.trackConnect.name, address: schema.trackConnect.address })
+					.from(schema.trackConnect)
+					.where(
+						and(
+							eq(schema.trackConnect.organizationId, workspaceId),
+							eq(schema.trackConnect.status, "undoing"),
+							gt(schema.trackConnect.undoAttempts, 0),
+						),
+					)
+					.all()
+			: [],
 		sources: isAdminRole(role)
 			? (
 					await db

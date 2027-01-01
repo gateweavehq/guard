@@ -158,6 +158,35 @@ async function claim(db: Database, id: string, now: number, onlyDue: boolean) {
 		.first<Claimed>();
 }
 
+/**
+ * In the UPDATE of `connection` that ends a batch of what a scan read: `scan_started_at` becomes
+ * NULL while the claim is still this scan's. Once it is not (another scan took the connection, or
+ * its token was replaced), the statement fails, and the whole batch with it.
+ */
+const endClaim = (claim: string) =>
+	`scan_started_at = json_extract(CASE WHEN scan_started_at = ${claim} THEN 'null' ELSE 'claim lost' END, '$')`;
+
+/**
+ * The stores of traffic and protection end no claim. They ask first, and only once the lease is over,
+ * the only time another scan can have taken the connection: a statement in every scan would be one
+ * connection fewer to the hourly run.
+ */
+function whileClaimed(
+	db: Database,
+	connectionId: string,
+	claimedAt: number,
+	statements: D1PreparedStatement[],
+): D1PreparedStatement[] {
+	if (Date.now() - claimedAt < SCAN_LEASE_MS) return statements;
+	const held = db.$client
+		.prepare(
+			`SELECT json(CASE WHEN EXISTS (SELECT 1 FROM connection WHERE id = ?1 AND scan_started_at = ?2)
+				THEN '1' ELSE 'claim lost' END)`,
+		)
+		.bind(connectionId, claimedAt);
+	return [held, ...statements];
+}
+
 interface Seen {
 	findings: PresentFinding[];
 	unjudged: string[];
@@ -389,7 +418,10 @@ async function scanConnection(
 		const result = await apply(
 			db,
 			connection,
-			await withChanges(db, await withProtection(db, await withTraffic(db, connection, seen))),
+			await withChanges(
+				db,
+				await withProtection(db, connection, await withTraffic(db, connection, seen, now), now),
+			),
 			now,
 		);
 		return { state: "recorded", result: { ...result, ...(cloudflareScan && { cloudflareScan }) } };
@@ -399,17 +431,18 @@ async function scanConnection(
 		console.error(`scan: could not record ${error instanceof Error ? error.name : "failure"}`);
 		// If this fails as well, the connection stays taken until the lease runs out and is due
 		// after it, as before: there is nowhere left to say so.
-		await db.$client
+		const noted = await db.$client
 			.prepare(
 				`UPDATE connection SET scan_started_at = NULL, last_scan_at = ?1,
 					next_scan_at = ?1 + CASE WHEN last_scan_outcome = ?2 THEN ?3 ELSE ?4 END,
 					last_scan_outcome = ?2
-				WHERE id = ?5`,
+				WHERE id = ?5 AND scan_started_at = ?6`,
 			)
-			.bind(Date.now(), UNRECORDED, SCAN_EVERY_MS, RETRY_AFTER_FAILURE_MS, connection.id)
+			.bind(Date.now(), UNRECORDED, SCAN_EVERY_MS, RETRY_AFTER_FAILURE_MS, connection.id, now)
 			.run()
 			.catch(() => undefined);
-		return { state: "unrecorded" };
+		// Nothing noted: the claim is someone else's now, or the connection is gone.
+		return { state: noted?.meta.changes === 0 ? "held" : "unrecorded" };
 	}
 }
 
@@ -455,9 +488,15 @@ async function record(
 		db.$client
 			.prepare(
 				`UPDATE connection SET last_scan_at = ?1, last_scan_outcome = ?2, next_scan_at = ?3,
-					scan_started_at = NULL WHERE id = ?4`,
+					${endClaim("?5")} WHERE id = ?4`,
 			)
-			.bind(finished, result.outcome, nextScanAfter(result.outcome, finished), connection.id),
+			.bind(
+				finished,
+				result.outcome,
+				nextScanAfter(result.outcome, finished),
+				connection.id,
+				startedAt,
+			),
 		...insertScan(db, connection.id, startedAt, result),
 	]);
 	return result;
@@ -521,11 +560,16 @@ async function withUnseenZones(db: Database, connection: Claimed, seen: Seen): P
  * keep the insights from being recorded. If it does fail, nothing of the traffic is judged, and
  * the findings it made stay as they are until a scan can store it.
  */
-async function withTraffic(db: Database, connection: Claimed, seen: Seen): Promise<Seen> {
+async function withTraffic(
+	db: Database,
+	connection: Claimed,
+	seen: Seen,
+	claimedAt: number,
+): Promise<Seen> {
 	let traffic = seen.traffic;
 	if (traffic && traffic.statements.length > 0) {
 		try {
-			await db.$client.batch(traffic.statements);
+			await db.$client.batch(whileClaimed(db, connection.id, claimedAt, traffic.statements));
 		} catch (error) {
 			console.error(
 				`scan: could not store traffic ${error instanceof Error ? error.name : "failure"}`,
@@ -546,11 +590,16 @@ async function withTraffic(db: Database, connection: Claimed, seen: Seen): Promi
  * Stores what the protection read found, in a batch of its own as the traffic is: a write that
  * fails must not keep the insights from being recorded.
  */
-async function withProtection(db: Database, seen: Seen): Promise<Seen> {
+async function withProtection(
+	db: Database,
+	connection: Claimed,
+	seen: Seen,
+	claimedAt: number,
+): Promise<Seen> {
 	let protection = seen.protection;
 	if (protection && protection.statements.length > 0) {
 		try {
-			await db.$client.batch(protection.statements);
+			await db.$client.batch(whileClaimed(db, connection.id, claimedAt, protection.statements));
 		} catch (error) {
 			console.error(
 				`scan: could not store protection ${error instanceof Error ? error.name : "failure"}`,
@@ -827,7 +876,7 @@ async function apply(
 		db.$client
 			.prepare(
 				`UPDATE connection SET last_scan_at = ?1, last_scan_outcome = ?8, next_scan_at = ?2,
-					scan_started_at = NULL, traffic_outcome = ?3, tokens_outcome = ?4,
+					${endClaim("?9")}, traffic_outcome = ?3, tokens_outcome = ?4,
 					dnssec_outcome = ?5, lockfiles_outcome = ?7 WHERE id = ?6`,
 			)
 			.bind(
@@ -845,6 +894,7 @@ async function apply(
 				connection.id,
 				seen.lockfilesOutcome ?? null,
 				seen.zonesUnseen ? ZONES_UNSEEN : "ok",
+				startedAt,
 			),
 		...insertScan(db, connection.id, startedAt, result),
 	]);

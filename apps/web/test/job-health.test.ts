@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { isSealer, sealerFor } from "../src/server/secrets";
 import { cloudflareToken, origin, startWorld, type World } from "./connections-world";
 import { ACCOUNT_ID } from "./upstreams";
 
@@ -125,11 +126,19 @@ it("mails the owners once when a webhook call is given up", async () => {
 	await withFinding();
 	const db = world.guard.db;
 	const now = Date.now();
+	// The receiver answers badly. A secret that will not open would mean nothing was sent at all.
+	world.upstream.hosts["hooks.example.com"] = async () => new Response("", { status: 500 });
+	const sealer = await sealerFor({ SECRETS_KEY: world.key }, world.workspaceId);
+	if (!isSealer(sealer)) throw new Error("no key");
+	const secret = await sealer.seal(
+		`webhook:${world.workspaceId}`,
+		`whsec_${Buffer.from("a-test-secret-of-32-bytes-length").toString("base64")}`,
+	);
 	await db
 		.prepare(
-			"INSERT INTO finding_webhook (organization_id, url, secret_sealed, created_at) VALUES (?1, 'https://hooks.example.com/guard', 'unopenable', ?2)",
+			"INSERT INTO finding_webhook (organization_id, url, secret_sealed, created_at) VALUES (?1, 'https://hooks.example.com/guard', ?3, ?2)",
 		)
-		.bind(world.workspaceId, now)
+		.bind(world.workspaceId, now, secret)
 		.run();
 	const give = (id: string) =>
 		db
