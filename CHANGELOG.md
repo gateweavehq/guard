@@ -10,6 +10,22 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.14] - 2027-01-01
+
+Asking for a fix and giving a role do what the page says.
+
+### Fixed
+
+- **A fix request** on a finding is refused once the finding is dismissed or resolved, and when its issue is not in the
+  Track workspace connected now.
+- **A member has one role.** A role change and an invitation take one at a time. Roles already stored stay as they are.
+
+All in [#237](https://github.com/gateweavehq/guard/pull/237).
+
+### If you run your own
+
+- No database migration and no new setting.
+
 ## [0.19.13] - 2027-01-01
 
 A notice counts as given only when it went, and is given only while it is true.
