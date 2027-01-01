@@ -9,6 +9,7 @@ import {
 import { SCAN_LEASE_MS, scanDue, scansWent } from "./server/connections/scan";
 import { pruneExpired } from "./server/db/prune";
 import { mailer } from "./server/email";
+import { finishAnswer } from "./server/finish-answer";
 import { IDLE, jobsHealth, runJob } from "./server/jobs";
 import { handleMcpRequest, isMcpRequest } from "./server/mcp";
 import { sendAlerts, sendDigests, sendWebhookNotices } from "./server/notifications/send";
@@ -44,7 +45,7 @@ function route(request: Request, nonce: string): Response | Promise<Response> {
 	// Assistants call this with an access token and no cookie; it never reaches a page's handlers.
 	if (isMcpRequest(url)) return handleMcpRequest(request);
 	if (OAUTH_DISCOVERY.test(url.pathname)) return handleAuthRequest(request);
-	return handler.fetch(request, { context: { nonce } });
+	return finishAnswer(handler.fetch(request, { context: { nonce } }));
 }
 
 /**
