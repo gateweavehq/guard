@@ -17,7 +17,7 @@ const TEXT = {
 	copied: "Copied",
 	copyFailed: "Could not copy",
 	claudeCode: "In Claude Code, one line does it:",
-	can: "It acts as you, in every workspace you belong to. It can list findings, read one in full and see the traffic summary. Owners and admins can also let it dismiss a finding, with a reason, and start a scan. It never sees a token.",
+	can: "It acts as you, in every workspace you belong to. It can list the connected accounts and repositories, list findings, read one in full, and see the traffic summary and each zone's protection settings and rules. Owners and admins can also let it dismiss a finding, with a reason, and start a scan. It never sees a token.",
 	cannot:
 		"It cannot connect or remove accounts or repositories, change members, or read anything you cannot. What it reads goes to the assistant you connected, so connect only ones you trust.",
 	allowedTitle: "Assistants you allowed",

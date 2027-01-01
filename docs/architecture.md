@@ -137,8 +137,8 @@ Findings screens, and the schemas both agree on are in `apps/web/src/lib/connect
   dies lets go by itself after ten minutes. There is no Queue because a self-hoster then gets no
   extra resource to create and pay for, and a scan is a few seconds and a handful of subrequests
   (one for Cloudflare; a few for GitHub plus OSV's batched lookups), which one Worker invocation
-  carries. A Queue would be needed when scans stop fitting: more than 240 connections on one
-  deployment (10 an hour), a repository whose scan outruns an invocation's CPU or subrequest limits,
+  carries. A Queue would be needed when scans stop fitting: more than 960 connections on one
+  deployment (40 an hour at most, fewer when large), a repository whose scan outruns an invocation's CPU or subrequest limits,
   or scans that must not wait for the hour. Each scan would then be a message, with retries and
   backoff for the failures that pass with time, and the claim in D1 would stay as it is.
 - **The first scan runs when the token is connected,** in that request, so the page has something
