@@ -7,6 +7,7 @@ import { LiveButton } from "#/components/live-button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { authClient, inAuthorizationFlow } from "#/lib/auth-client";
+import { fieldError } from "#/lib/field-error";
 import { formText } from "#/lib/form";
 import { safeRedirect } from "#/lib/redirect";
 import { optionalOrDropped } from "#/lib/search-schema";
@@ -185,6 +186,7 @@ function SignInForm() {
 						<Label htmlFor="email">Email</Label>
 						<Input
 							id="email"
+							{...fieldError(error, "login-error")}
 							name="email"
 							type="email"
 							autoComplete="email"
@@ -211,7 +213,9 @@ function SignInForm() {
 							type="password"
 							minLength={8}
 							autoComplete={mode === "sign-in" ? "current-password" : "new-password"}
-							aria-describedby={mode === "sign-in" ? undefined : "password-rule"}
+							{...fieldError(error, "login-error", {
+								hintId: mode === "sign-in" ? undefined : "password-rule",
+							})}
 							required
 						/>
 						{mode !== "sign-in" && (
@@ -221,7 +225,7 @@ function SignInForm() {
 						)}
 					</div>
 					{error && (
-						<p role="alert" className="text-sm text-destructive">
+						<p id="login-error" role="alert" className="text-sm text-destructive">
 							{error}
 						</p>
 					)}

@@ -1,6 +1,7 @@
 import { createRouter as createTanStackRouter } from "@tanstack/react-router";
 import { createIsomorphicFn, getGlobalStartContext } from "@tanstack/react-start";
 import { RouteError } from "./components/route-error";
+import { focusNewPage } from "./lib/focus";
 import { routeTree } from "./routeTree.gen";
 
 /**
@@ -29,6 +30,13 @@ export function getRouter() {
 		defaultErrorComponent: RouteError,
 		ssr: { nonce: requestNonce() },
 	});
+
+	// Moving between pages in the browser says nothing by itself. The first page is the browser's.
+	if (typeof document !== "undefined") {
+		router.subscribe("onRendered", ({ fromLocation, pathChanged }) => {
+			if (fromLocation && pathChanged) setTimeout(focusNewPage);
+		});
+	}
 
 	return router;
 }

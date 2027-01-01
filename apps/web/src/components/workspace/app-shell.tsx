@@ -12,6 +12,7 @@ import {
 	UserRound,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { MemberAvatar } from "#/components/members/member-avatar";
 import { Button } from "#/components/ui/button";
@@ -37,6 +38,8 @@ const loadSearch = () => import("./workspace-search").then((module) => module.Wo
 
 /** The navigation's words, here so that translating them takes one place. */
 const TEXT = {
+	skip: "Skip to content",
+	menu: "Menu",
 	newFindings: (count: number) => `${count} new ${count === 1 ? "finding" : "findings"}`,
 };
 
@@ -44,6 +47,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 	const { name } = useWorkspace();
 	const [menuOpen, setMenuOpen] = useState(false);
 	const menuButton = useRef<HTMLButtonElement>(null);
+	const sidebar = useRef<HTMLElement>(null);
 	const search = useSearch(loadSearch);
 	const pathname = useRouterState({ select: (state) => state.location.pathname });
 
@@ -51,35 +55,62 @@ export function AppShell({ children }: { children: ReactNode }) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: runs on navigation by design.
 	useEffect(() => setMenuOpen(false), [pathname]);
 
-	// Escape closes the overlay and hands the focus back to the button that opened it,
-	// so a keyboard user is not left on something that just slid off screen.
+	// Closing the overlay by hand gives the focus back to the button that opened it, so a keyboard
+	// user is not left on something that just slid off screen. The page behind takes no focus
+	// while it is inert, so it has to stop being that first.
+	const closeMenu = useCallback(() => {
+		flushSync(() => setMenuOpen(false));
+		menuButton.current?.focus();
+	}, []);
+
+	// The open overlay takes the focus and Escape closes it. A window widened past the point
+	// where the sidebar is part of the page closes it too, or the page would stay inert.
 	useEffect(() => {
 		if (!menuOpen) return;
+		sidebar.current?.querySelector<HTMLElement>("button, a")?.focus();
 		const close = (event: KeyboardEvent) => {
-			if (event.key !== "Escape") return;
-			setMenuOpen(false);
-			menuButton.current?.focus();
+			if (event.key === "Escape") closeMenu();
+		};
+		const wide = window.matchMedia("(min-width: 48rem)");
+		const widened = () => {
+			if (wide.matches) setMenuOpen(false);
 		};
 		window.addEventListener("keydown", close);
-		return () => window.removeEventListener("keydown", close);
-	}, [menuOpen]);
+		wide.addEventListener("change", widened);
+		return () => {
+			window.removeEventListener("keydown", close);
+			wide.removeEventListener("change", widened);
+		};
+	}, [menuOpen, closeMenu]);
 
 	return (
 		<div className="flex h-dvh overflow-hidden">
+			<a
+				href="#content"
+				className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:border focus:bg-background focus:px-3 focus:py-2 focus:text-sm"
+			>
+				{TEXT.skip}
+			</a>
 			{menuOpen && (
 				<button
 					type="button"
 					aria-label="Close menu"
 					className="fixed inset-0 z-30 bg-black/40 md:hidden"
-					onClick={() => setMenuOpen(false)}
+					onClick={closeMenu}
 				/>
 			)}
 			<aside
+				ref={sidebar}
 				id="workspace-sidebar"
+				// Only as an overlay is it a dialog.
+				{...(menuOpen && { role: "dialog", "aria-modal": true, "aria-label": TEXT.menu })}
 				className={cn(
-					"fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r bg-background transition-[translate,visibility] md:static md:w-60 md:translate-x-0",
+					"fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r bg-background md:static md:w-60 md:translate-x-0",
 					// Out of sight it is also out of reach of the keyboard and a screen reader.
-					menuOpen ? "translate-x-0" : "-translate-x-full max-md:invisible",
+					// Opening, it is visible at once, so that it can take the focus.
+					menuOpen
+						? "translate-x-0 transition-[translate]"
+						: "-translate-x-full transition-[translate,visibility] max-md:invisible",
 				)}
 			>
 				<Sidebar
@@ -89,7 +120,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 					}}
 				/>
 			</aside>
-			<div className="flex min-w-0 flex-1 flex-col">
+			<div className="flex min-w-0 flex-1 flex-col" inert={menuOpen}>
 				<div className="flex h-12 shrink-0 items-center gap-2 border-b px-2 md:hidden">
 					<Button
 						ref={menuButton}
@@ -105,7 +136,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 					<span className="truncate text-sm font-medium">{name}</span>
 					<SearchIconButton onClick={search.open} />
 				</div>
-				<main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+				<main id="content" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto outline-none">
+					{children}
+				</main>
 			</div>
 			{search.dialog}
 		</div>

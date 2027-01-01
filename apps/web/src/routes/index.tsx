@@ -2,10 +2,12 @@ import { createFileRoute, Link, redirect, useRouter } from "@tanstack/react-rout
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 import { LegalLinks } from "#/components/legal-links";
+import { LiveButton } from "#/components/live-button";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { authClient } from "#/lib/auth-client";
+import { fieldError } from "#/lib/field-error";
 import { getLegalLinks, getSession } from "#/lib/session";
 import { signOutToSignIn } from "#/lib/session-end";
 import { slugify, slugProblem } from "#/lib/slug";
@@ -112,6 +114,7 @@ function CreateWorkspace() {
 				<Label htmlFor="workspace-name">Name</Label>
 				<Input
 					id="workspace-name"
+					{...fieldError(error, "create-error")}
 					value={name}
 					onChange={(event) => setName(event.target.value)}
 					placeholder="Acme Inc."
@@ -122,6 +125,7 @@ function CreateWorkspace() {
 				<Label htmlFor="workspace-slug">URL</Label>
 				<Input
 					id="workspace-slug"
+					{...fieldError(error, "create-error")}
 					value={effectiveSlug}
 					onChange={(event) => {
 						setSlugEdited(true);
@@ -132,13 +136,13 @@ function CreateWorkspace() {
 				/>
 			</div>
 			{error && (
-				<p role="alert" className="text-sm text-destructive">
+				<p id="create-error" role="alert" className="text-sm text-destructive">
 					{error}
 				</p>
 			)}
-			<Button type="submit" disabled={pending || !name}>
+			<LiveButton type="submit" disabled={pending || !name}>
 				Create workspace
-			</Button>
+			</LiveButton>
 		</form>
 	);
 }

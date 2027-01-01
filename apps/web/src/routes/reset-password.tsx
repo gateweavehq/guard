@@ -7,6 +7,7 @@ import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { authClient } from "#/lib/auth-client";
+import { fieldError } from "#/lib/field-error";
 import { formText } from "#/lib/form";
 import { resetOutcomeForLink, selectResetToken } from "#/lib/reset-password-link";
 import { optionalOrDropped } from "#/lib/search-schema";
@@ -127,6 +128,7 @@ function ResetPasswordPage() {
 					<Label htmlFor="password">New password</Label>
 					<Input
 						id="password"
+						{...fieldError(error, "reset-error", { invalid: true })}
 						name="password"
 						type="password"
 						minLength={8}
@@ -139,6 +141,7 @@ function ResetPasswordPage() {
 					<Label htmlFor="confirm">Repeat it</Label>
 					<Input
 						id="confirm"
+						{...fieldError(error, "reset-error", { invalid: true })}
 						name="confirm"
 						type="password"
 						minLength={8}
@@ -147,7 +150,7 @@ function ResetPasswordPage() {
 					/>
 				</div>
 				{error && (
-					<p role="alert" className="text-sm text-destructive">
+					<p id="reset-error" role="alert" className="text-sm text-destructive">
 						{error}
 					</p>
 				)}

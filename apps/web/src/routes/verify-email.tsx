@@ -9,6 +9,7 @@ import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { VerifyEmailButton } from "#/components/verify-email";
 import { authClient } from "#/lib/auth-client";
+import { fieldError } from "#/lib/field-error";
 import { safeRedirect } from "#/lib/redirect";
 import { optionalOrDropped } from "#/lib/search-schema";
 import { getLegalLinks, getSession } from "#/lib/session";
@@ -194,6 +195,7 @@ function OpenedLink({ token }: { token: string }) {
 						<Label htmlFor="password">Password</Label>
 						<Input
 							id="password"
+							{...fieldError(error, "verify-error", { invalid: true })}
 							name="password"
 							type="password"
 							autoComplete="current-password"
@@ -202,7 +204,7 @@ function OpenedLink({ token }: { token: string }) {
 					</div>
 				)}
 				{error && (
-					<p role="alert" className="text-sm text-destructive">
+					<p id="verify-error" role="alert" className="text-sm text-destructive">
 						{error}
 					</p>
 				)}

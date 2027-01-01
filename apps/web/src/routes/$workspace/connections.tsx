@@ -22,6 +22,7 @@ import {
 	MAX_NAME,
 } from "#/lib/connections";
 import { formatDateTime } from "#/lib/dates";
+import { fieldError } from "#/lib/field-error";
 import { formatNumber } from "#/lib/numbers";
 
 /** Everything this screen says, in one place, so it can be translated without hunting for it. */
@@ -293,10 +294,14 @@ function ConnectionRow({
 				? TEXT.outcome.okUnchecked
 				: ((TEXT.outcome as Record<string, string>)[outcome] ?? TEXT.outcome.invalid_response);
 
+	// The toast that says so leaves by itself, so the way to allow it also stays on the card.
+	const [needsPermission, setNeedsPermission] = useState(false);
+
 	async function scanNow() {
 		setScanning(true);
 		const result = await changeConnections(slug, { action: "scan", id: connection.id });
 		setScanning(false);
+		if (result.ok) setNeedsPermission(result.scan?.cloudflareScan?.state === "needs_permission");
 		if (!result.ok) toast.error(result.error);
 		else if (result.scan && result.scan.outcome === "ok") {
 			toast.success(
@@ -364,6 +369,12 @@ function ConnectionRow({
 				)}
 			</div>
 			<div className="space-y-1 text-sm">
+				{needsPermission && (
+					<p className="text-muted-foreground">
+						{TEXT.cloudflareScan.needs_permission}{" "}
+						<ExternalLink href={CLOUDFLARE_SCAN_DOCS}>{TEXT.cloudflareScan.howTo}</ExternalLink>
+					</p>
+				)}
 				<p className={attention ? "font-medium text-destructive" : "text-muted-foreground"}>
 					{outcomeText}
 					{attention && canManage && ` ${TEXT.fix[connection.kind]}`}
@@ -558,6 +569,7 @@ function TokenForm({
 				<Label htmlFor="connect-token">{TEXT.tokenLabel}</Label>
 				<Input
 					id="connect-token"
+					{...fieldError(error, "connect-error")}
 					type="password"
 					value={token}
 					onChange={(event) => setToken(event.target.value)}
@@ -569,7 +581,7 @@ function TokenForm({
 				<p className="text-xs text-muted-foreground">{TEXT.tokenHint}</p>
 			</div>
 			{error && (
-				<p role="alert" className="text-sm text-destructive">
+				<p id="connect-error" role="alert" className="text-sm text-destructive">
 					{error}
 				</p>
 			)}
@@ -577,9 +589,9 @@ function TokenForm({
 				<LiveButton type="submit" disabled={pending}>
 					{pending ? TEXT.checking : submitLabel}
 				</LiveButton>
-				<Button type="button" variant="outline" onClick={onDone} disabled={pending}>
+				<LiveButton type="button" variant="outline" onClick={onDone} disabled={pending}>
 					{TEXT.cancel}
-				</Button>
+				</LiveButton>
 			</div>
 		</form>
 	);

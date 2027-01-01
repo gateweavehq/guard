@@ -1,7 +1,8 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Copy, Ellipsis, Mail } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { toast } from "sonner";
+import { LiveButton } from "#/components/live-button";
 import { MemberAvatar } from "#/components/members/member-avatar";
 import { InvitationNotice, resentNotice } from "#/components/settings/invitation-notice";
 import { RelativeTime, ShortDate } from "#/components/time";
@@ -17,6 +18,7 @@ import { VerifyEmailButton } from "#/components/verify-email";
 import { ConfirmDialog } from "#/components/workspace/confirm-dialog";
 import { isAdminRole, useMyRole, useWorkspace } from "#/components/workspace/context";
 import { authClient } from "#/lib/auth-client";
+import { fieldError } from "#/lib/field-error";
 import {
 	invitationUrl,
 	type PendingInvitation,
@@ -159,6 +161,7 @@ function InviteSection({
 					onChange={(event) => setEmail(event.target.value)}
 					placeholder="name@company.com"
 					aria-label="Email address"
+					{...fieldError(error, "invite-error", { invalid: true })}
 					autoFocus={focus}
 					required
 					className="sm:flex-1"
@@ -169,12 +172,12 @@ function InviteSection({
 					onChange={setRole}
 					label="Role for the invited person"
 				/>
-				<Button type="submit" disabled={pending || !email.trim()}>
+				<LiveButton type="submit" disabled={pending || !email.trim()}>
 					{byEmail ? "Send invite" : "Create invite link"}
-				</Button>
+				</LiveButton>
 			</form>
 			{error && (
-				<p role="alert" className="text-sm text-destructive">
+				<p id="invite-error" role="alert" className="text-sm text-destructive">
 					{error}
 				</p>
 			)}
@@ -189,7 +192,7 @@ function InviteSection({
 							value={invitationUrl(created.id)}
 							aria-label="Invite link"
 							onFocus={(event) => event.currentTarget.select()}
-							className="font-mono text-xs"
+							className="font-mono text-base md:text-xs"
 						/>
 						<Button variant="outline" onClick={() => copyLink(created.id)}>
 							<Copy />
@@ -293,6 +296,7 @@ function MemberRow({ member, lastOwner }: { member: WorkspaceMember; lastOwner: 
 	const navigate = useNavigate();
 	const [confirming, setConfirming] = useState<"remove" | "leave" | null>(null);
 	const isMe = member.userId === userId;
+	const more = useRef<HTMLButtonElement>(null);
 	// Admins manage members and admins; only owners manage owners.
 	const canManage = isAdminRole(myRole) && !isMe && (myRole === "owner" || member.role !== "owner");
 	const canChangeRole = canManage;
@@ -363,6 +367,7 @@ function MemberRow({ member, lastOwner }: { member: WorkspaceMember; lastOwner: 
 				<DropdownMenu>
 					<DropdownMenuTrigger asChild>
 						<Button
+							ref={more}
 							variant="ghost"
 							size="icon"
 							className="size-8"
@@ -396,6 +401,7 @@ function MemberRow({ member, lastOwner }: { member: WorkspaceMember; lastOwner: 
 					title={`Remove ${member.name}?`}
 					confirmLabel="Remove"
 					onConfirm={remove}
+					returnFocus={more}
 					onClose={() => setConfirming(null)}
 				>
 					They lose access to {workspaceName} right away. Issues they created or were assigned keep
@@ -407,6 +413,7 @@ function MemberRow({ member, lastOwner }: { member: WorkspaceMember; lastOwner: 
 					title={`Leave ${workspaceName}?`}
 					confirmLabel="Leave"
 					onConfirm={leave}
+					returnFocus={more}
 					onClose={() => setConfirming(null)}
 				>
 					You lose access right away, and this browser forgets the workspace. To come back, ask an
@@ -415,6 +422,15 @@ function MemberRow({ member, lastOwner }: { member: WorkspaceMember; lastOwner: 
 			)}
 		</li>
 	);
+}
+
+/** Whether this key changes a closed select by itself. With Alt or Space it opens the list. */
+function stepsThroughOptions(
+	event: Pick<globalThis.KeyboardEvent, "altKey" | "ctrlKey" | "metaKey" | "key">,
+) {
+	if (event.altKey || event.ctrlKey || event.metaKey) return false;
+	if (/^(Arrow|Home$|End$|Page)/.test(event.key)) return true;
+	return event.key.length === 1 && event.key !== " ";
 }
 
 function RoleSelect({
@@ -428,15 +444,39 @@ function RoleSelect({
 	onChange: (role: MemberRole) => void;
 	label: string;
 }) {
+	// On Windows an arrow or a letter on a closed select changes it at each press, and each change
+	// would be saved. Such a choice waits for Enter or for the focus to leave.
+	const [draft, setDraft] = useState<MemberRole | null>(null);
+	const byKey = useRef(false);
+
+	function commit(role: MemberRole) {
+		setDraft(null);
+		if (role !== value) onChange(role);
+	}
+
 	return (
 		<select
-			value={value}
+			value={draft ?? value}
 			aria-label={label}
+			onPointerDown={() => {
+				byKey.current = false;
+			}}
+			onKeyDown={(event) => {
+				if (event.key === "Enter") {
+					if (draft) commit(draft);
+				} else if (event.key === "Escape") setDraft(null);
+				else byKey.current = stepsThroughOptions(event);
+			}}
 			onChange={(event) => {
 				const role = roles.find((candidate) => candidate === event.target.value);
-				if (role) onChange(role);
+				if (!role) return;
+				if (byKey.current) setDraft(role);
+				else commit(role);
 			}}
-			className="h-9 w-24 shrink-0 rounded-md border bg-transparent px-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+			onBlur={() => {
+				if (draft) commit(draft);
+			}}
+			className="h-9 w-24 shrink-0 rounded-md border bg-transparent px-2 text-base md:text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 		>
 			{roles.map((role) => (
 				<option key={role} value={role}>

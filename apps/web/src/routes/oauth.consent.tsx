@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import * as v from "valibot";
 import { LegalLinks } from "#/components/legal-links";
+import { LiveButton } from "#/components/live-button";
 import { Button } from "#/components/ui/button";
 import { authClient, inAuthorizationFlow } from "#/lib/auth-client";
 import { getConsentRequest, redirectDestination } from "#/lib/oauth";
@@ -92,12 +93,17 @@ function ConsentPage() {
 				yourself.
 			</p>
 			<div className="space-y-2">
-				<Button className="w-full" onClick={() => decide(true)} disabled={pending}>
+				<LiveButton className="w-full" onClick={() => decide(true)} disabled={pending}>
 					Allow
-				</Button>
-				<Button variant="ghost" className="w-full" onClick={() => decide(false)} disabled={pending}>
+				</LiveButton>
+				<LiveButton
+					variant="ghost"
+					className="w-full"
+					onClick={() => decide(false)}
+					disabled={pending}
+				>
 					Deny
-				</Button>
+				</LiveButton>
 			</div>
 		</Card>
 	);
