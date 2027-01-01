@@ -10,6 +10,32 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.10] - 2027-01-01
+
+Findings stay right when Cloudflare answers short, and confirming an address now takes a press.
+
+### Fixed
+
+- **Confirming an address.** The link in a verification mail opens a page, and the address is confirmed there by a press,
+  in the account's own session or with its password. Links already sent keep working. Resetting the password of an account
+  whose address was never confirmed also removes its other sign-ins and what apps were granted.
+- **Findings** no longer count as resolved when Cloudflare lists no zone, as after a lost token permission. The connection
+  says what may be missing.
+- **Scans.** A request to Cloudflare ends after 30 seconds. Scans and Monday summaries stay inside the Worker's limits with
+  many connections, and go on in the next hour.
+- **Track issues.** When the answer to filing one was lost, the next click looks for it before it makes another.
+- **Invitations** count only while whoever sent them may still invite. A new password also ends connected assistants.
+- **Pages** no longer fail for everyone after a visitor left while the first one loaded.
+- **Texts.** The consent page and the guides name everything an assistant can read and the optional Cloudflare permission.
+
+All in [#221](https://github.com/gateweavehq/guard/pull/221), [#222](https://github.com/gateweavehq/guard/pull/222), [#223](https://github.com/gateweavehq/guard/pull/223),
+[#224](https://github.com/gateweavehq/guard/pull/224), [#225](https://github.com/gateweavehq/guard/pull/225) and
+[#226](https://github.com/gateweavehq/guard/pull/226).
+
+### If you run your own
+
+- Migration `0028` runs with the deploy and only adds an index. No new setting.
+
 ## [0.19.9] - 2027-01-01
 
 Dates now say exactly which day they mean.
