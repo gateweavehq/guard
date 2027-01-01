@@ -71,7 +71,7 @@ export const TrackAction = v.variant(
 			),
 			key: v.pipe(
 				v.string(expected("string")),
-				v.length(47, lengthError),
+				v.length(47, "Paste a source key from Track."),
 				v.regex(/^gws_[A-Za-z0-9_-]{43}$/, "Paste a source key from Track."),
 			),
 		}),

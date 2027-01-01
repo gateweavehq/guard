@@ -228,7 +228,7 @@ export function alertEmail({
 	}
 	const more = findings.length - listed.length;
 	if (more > 0) {
-		sections.push({ title: `And ${plural(more, "more")}`, lines: ["Findings lists all of them."] });
+		sections.push({ title: `And ${more} more`, lines: ["Findings lists all of them."] });
 	}
 	if (changes.length > 0) sections.push(changeSection(changes, links.connections));
 	const headline = incident ? IMPACT_HEADLINE[incident.state] : "New serious findings";

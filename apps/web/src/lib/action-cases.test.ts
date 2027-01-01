@@ -118,7 +118,7 @@ it("preserves normalized actions and the first error shown to API clients", () =
          "team": "ABC",
          "workspace": "here",
        },
-       "Too small: expected string to have exactly 47 characters",
+       "Paste a source key from Track.",
      ],
      [
        "That isn't a change we know.",
