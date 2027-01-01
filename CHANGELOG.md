@@ -10,6 +10,26 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.8] - 2027-01-01
+
+A scheduled job now shows as failed when Guard itself could not do its work, and no longer because of one customer's setting.
+
+### Fixed
+
+- **Scans, credential impacts, reports and webhooks** fail in `GET /health/jobs` when a stored token will not open, a result
+  cannot be written or nothing at all could be scanned. They used to read "ok" after such a night.
+- **Other people's faults stay theirs.** A revoked token, a webhook receiver that answers badly or an address the mail service
+  refuses no longer fails a job. The workspace still sees it.
+- **A failure stays visible** until the same work went well. A run with nothing to do does not clear it.
+- **Credential impacts** are read every hour again, where a feed due just after the hour was read every second hour.
+- A wrong `BETTER_AUTH_URL` no longer stops the jobs after it.
+
+All in [#217](https://github.com/gateweavehq/guard/pull/217).
+
+### If you run your own
+
+- No migration and no new setting.
+
 ## [0.19.7] - 2027-01-01
 
 An alert that no mail server takes is no longer lost, and you can watch the scheduled jobs from outside.
