@@ -162,13 +162,17 @@ export const authRateLimits: NonNullable<BetterAuthRateLimitOptions["customStora
 /**
  * Caps how many emails any one address gets, however many clients ask for them. Over the cap,
  * a local skip is returned to the caller, which can still keep it silent for the requester.
+ * Each `allowance` is counted on its own.
  */
-export function limitRecipients(mailer: Mailer | undefined): Mailer | undefined {
+export function limitRecipients(
+	mailer: Mailer | undefined,
+	allowance: "email" | "notice-email" = "email",
+): Mailer | undefined {
 	if (!mailer) return undefined;
 	return {
 		async send(email) {
 			const { allowed } = await consumeDurably(
-				`email:${email.to.trim().toLowerCase()}`,
+				`${allowance}:${email.to.trim().toLowerCase()}`,
 				EMAILS_PER_RECIPIENT,
 			);
 			if (!allowed) {
