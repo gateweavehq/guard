@@ -78,8 +78,10 @@ function ConsentPage() {
 		<Card title={`Allow ${clientName} to use Gateweave Guard?`}>
 			<p className="text-sm text-muted-foreground">
 				It will act as you, <span className="text-foreground">{viewer.email}</span>, in every
-				workspace you belong to: it can read their findings and traffic, and where you are an owner
-				or admin it can dismiss findings and start scans. It never sees a connection's token.
+				workspace you belong to: it can list their connected accounts and repositories, and read
+				their findings, traffic, and each zone's protection settings and rules. Where you are an
+				owner or admin it can also dismiss findings and start scans. It never sees a connection's
+				token.
 			</p>
 			<p className="text-sm text-muted-foreground">
 				Then you go back to{" "}
