@@ -17,7 +17,7 @@ This is the shortest path: no custom domain, no sign-in provider and no email. T
 - A Cloudflare account on the Workers Paid plan. The Free plan gives a request too little CPU for a
   password sign-in; [self-hosting.md](self-hosting.md) has the details.
 - [Git](https://git-scm.com/downloads).
-- [Node.js](https://nodejs.org) 24, the version in `.node-version`, and [Bun](https://bun.com/docs/installation) 1.5.
+- [Node.js](https://nodejs.org) 26, the version in `.node-version`, and [Bun](https://bun.com/docs/installation) 1.5.
   Both are needed: Bun installs the packages, and Wrangler runs on Node.
 - A browser, for signing in to Cloudflare and for Guard itself.
 

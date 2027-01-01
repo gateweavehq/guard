@@ -21,7 +21,7 @@ MCP client and sign in. See [docs/self-hosting.md](docs/self-hosting.md).
 
 ## Getting started
 
-Requirements: [Node.js](https://nodejs.org) 24 (22+ works) and
+Requirements: [Node.js](https://nodejs.org) 26, the version in `.node-version` (22+ works) and
 [Bun](https://bun.com/docs/installation) 1.5. Bun installs the packages and starts the scripts, which
 run on Node.
 

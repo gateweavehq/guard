@@ -49,6 +49,8 @@ const TEXT = {
 	noScans: "No scans yet",
 	empty: "No findings yet.",
 	hint: "Connect a Cloudflare account or a GitHub repository to start.",
+	hintMember:
+		"Ask an owner or admin of this workspace to connect a Cloudflare account or a GitHub repository.",
 	toConnections: "Connections",
 	missing: "Page not found",
 	missingHint: "Check the address, or go back to your workspace.",
@@ -205,6 +207,8 @@ const SEVERITY_STYLE: Record<FindingSeverity, string> = {
 function FindingsPage() {
 	const page = Route.useLoaderData();
 	const { slug } = useWorkspace();
+	// Only owners and admins can connect: the others are told whom to ask.
+	const canManageEmpty = isAdminRole(useMyRole());
 	const filters = Route.useSearch();
 	const navigate = Route.useNavigate();
 	// What was new when this page opened stays marked while it is open, through filters and
@@ -256,7 +260,7 @@ function FindingsPage() {
 						</Button>
 					}
 				>
-					{TEXT.hint}
+					{canManageEmpty ? TEXT.hint : TEXT.hintMember}
 				</Notice>
 			</div>
 		);

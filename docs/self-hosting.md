@@ -56,7 +56,7 @@ updates that were tested together. Delete the file unless you want them, and clo
 
 The [quickstart](quickstart.md) walks this path from a fresh clone to a connected Cloudflare account.
 
-Requirements: [Node.js](https://nodejs.org) 24 (22+ works) and
+Requirements: [Node.js](https://nodejs.org) 26, the version in `.node-version` (22+ works) and
 [Bun](https://bun.com/docs/installation) 1.5.
 
 ```sh
