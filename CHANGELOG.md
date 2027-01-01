@@ -10,6 +10,26 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.17] - 2027-01-01
+
+A Guard page that is open while Guard is updated says so, instead of failing.
+
+### Fixed
+
+- **A page whose files are gone** loads the new version by itself once. It never does so while a field on it holds text; then it
+  says that a newer version is available and offers a reload. This also holds where the browser blocks storage.
+
+### Changed
+
+- The Inter font package is version 6. It comes as WOFF2 only, which every supported browser reads.
+
+All in [#246](https://github.com/gateweavehq/guard/pull/246), [#247](https://github.com/gateweavehq/guard/pull/247) and
+[#248](https://github.com/gateweavehq/guard/pull/248).
+
+### If you run your own
+
+- No database migration and no new setting.
+
 ## [0.19.16] - 2027-01-01
 
 Guard works from a phone, with the keyboard alone and with a screen reader, and its findings name the day they are about.
