@@ -10,6 +10,23 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.11] - 2027-01-01
+
+Signing out leaves nothing behind, and a new workspace says who does the next step.
+
+### Fixed
+
+- **Signing out** opens the sign-in page as a new document, so nothing of the last person stays on a shared computer.
+- **First steps.** A member who cannot connect an account is told to ask an owner or admin. The confirmation link can be
+  sent again, and the password length is said before the press. The guides name Node 26.
+- **Notifications.** An account whose address is not verified is told that no mail is sent to it, and can verify it there.
+
+All in [#228](https://github.com/gateweavehq/guard/pull/228), [#229](https://github.com/gateweavehq/guard/pull/229) and [#230](https://github.com/gateweavehq/guard/pull/230).
+
+### If you run your own
+
+- No database migration and no new setting.
+
 ## [0.19.10] - 2027-01-01
 
 Findings stay right when Cloudflare answers short, and confirming an address now takes a press.
