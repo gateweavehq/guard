@@ -10,6 +10,24 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.9] - 2027-01-01
+
+Dates now say exactly which day they mean.
+
+### Fixed
+
+- **Expiry days.** A certificate that ends 36 hours from now read "in 2 days" when that was tomorrow. Days are now counted
+  by the calendar, in your time zone.
+- **The year.** A date outside this year now shows its year, so "first seen Jan 1, last seen Jan 1" can no longer hide a
+  year between them.
+- **The Monday summary** says that its traffic week is seven days in UTC.
+
+All in [#219](https://github.com/gateweavehq/guard/pull/219).
+
+### If you run your own
+
+- No migration and no new setting.
+
 ## [0.19.8] - 2027-01-01
 
 A scheduled job now shows as failed when Guard itself could not do its work, and no longer because of one customer's setting.
