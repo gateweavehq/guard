@@ -10,6 +10,28 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.15] - 2027-01-01
+
+Work that stops half-way is finished, and a finding says when its name or its issue is gone.
+
+### Fixed
+
+- **Filing in Track that was cut off** no longer shows "Filing in Track…" for good: the buttons come back, and Guard looks for
+  the issue in Track before it files one.
+- **A scan that lost its turn**, for example because the token was replaced meanwhile, writes no outcome any more.
+- **A webhook that could not be sent at all** stays waiting for up to seven days and does not count as your receiver failing.
+- **A source left behind in Track** after connecting failed is named on the Track settings page.
+- **A name that is in no zone of your Cloudflare account any more** is shown at low severity and says so. It comes back as it
+  was once the zone is there again.
+- **An issue that was deleted in Track** is no longer linked. Guard tells you, and you can file the finding again.
+
+All in [#239](https://github.com/gateweavehq/guard/pull/239), [#240](https://github.com/gateweavehq/guard/pull/240) and
+[#241](https://github.com/gateweavehq/guard/pull/241).
+
+### If you run your own
+
+- No database migration and no new setting.
+
 ## [0.19.14] - 2027-01-01
 
 Asking for a fix and giving a role do what the page says.
