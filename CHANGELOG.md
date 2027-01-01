@@ -10,6 +10,26 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.16] - 2027-01-01
+
+Guard works from a phone, with the keyboard alone and with a screen reader, and its findings name the day they are about.
+
+### Fixed
+
+- **A button that waits for an answer** keeps the keyboard's focus, and a closed dialog gives it back.
+- **The phone's menu** holds the focus, and the navigation can be skipped.
+- **A role stepped through with the arrow keys** is saved on leaving the list, not at each step.
+- **What is wrong with a form** is said with its fields, and fields no longer make a phone zoom in.
+- **A traffic finding** names its day instead of "yesterday". Findings already stored keep their text.
+- **The Traffic page** shows the names of countries rather than their codes.
+- **An alert** with more findings than it lists says "And 2 more".
+
+All in [#243](https://github.com/gateweavehq/guard/pull/243) and [#244](https://github.com/gateweavehq/guard/pull/244).
+
+### If you run your own
+
+- No database migration and no new setting.
+
 ## [0.19.15] - 2027-01-01
 
 Work that stops half-way is finished, and a finding says when its name or its issue is gone.
