@@ -68,6 +68,16 @@ function isFiledIn(url: string | null, integration: { address: string; workspace
  * the issue and its answer was lost, the finding keeps the time of that try (`trackFiledAt` without a
  * state), and the next click looks for the issue in Track before it makes one.
  */
+/**
+ * Whether Track answered that the issue is not there: its own words for a key it has no issue for.
+ * An outage, a refused key or an answer Guard can't read says nothing of the issue.
+ */
+export const isIssueGone = (error: TrackError, key: string) =>
+	error.failure === "tool_error" && error.message === `Issue ${key} not found.`;
+
+export const issueGoneSentence = (key: string) =>
+	`The issue ${key} is not in Track any more, so Guard no longer links to it. File the finding again to make a new one.`;
+
 export async function fileFinding(request: FilingRequest): Promise<FilingResult> {
 	const { finding, connection, trackIntegration } = schema;
 	const { workspaceId, findingId, askFix } = request;
@@ -236,6 +246,8 @@ export async function fileFinding(request: FilingRequest): Promise<FilingResult>
 			);
 	};
 
+	/** The issue an earlier filing linked, while this request asks Track about it. */
+	let linked: string | null = null;
 	try {
 		let key: string;
 		try {
@@ -273,6 +285,7 @@ export async function fileFinding(request: FilingRequest): Promise<FilingResult>
 			if (row.trackState === "filed" && row.trackIssueKey) {
 				// Filed before: the label is the whole of it. Agents' trigger fires when it is added.
 				if (!fix) return refuse("That label is not in Track any more.", 409);
+				linked = row.trackIssueKey;
 				issue = await addLabel(session, {
 					workspace: integration.workspaceSlug,
 					key: row.trackIssueKey,
@@ -327,6 +340,23 @@ export async function fileFinding(request: FilingRequest): Promise<FilingResult>
 			}
 		} catch (error) {
 			if (!(error instanceof TrackError)) throw error;
+			if (linked && isIssueGone(error, linked)) {
+				// Track says plainly the issue it had is not there: the link goes, so the finding can be
+				// filed again. Only by a person's press: nothing files a second issue by itself.
+				await noted("ok");
+				await db
+					.update(finding)
+					.set({
+						trackState: null,
+						trackIssueKey: null,
+						trackIssueUrl: null,
+						trackFiledAt: null,
+						trackFiledBy: null,
+						fixRequestedAt: null,
+					})
+					.where(and(eq(finding.id, findingId), eq(finding.trackIssueKey, linked)));
+				return refuse(issueGoneSentence(linked), 409);
+			}
 			if (!mayHaveWorked(error)) asked = false;
 			await release();
 			await noted(error.failure);

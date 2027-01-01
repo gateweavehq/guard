@@ -830,6 +830,30 @@ describe("asking Agents for a fix, through a label", () => {
 		expect(updated(world)).toHaveLength(1);
 	});
 
+	it("forgets an issue Track says is not there, so a person can file the finding again", async () => {
+		const finding = await findingOf(world, "GHSA-lodash");
+		await world.changeFinding(world.owner, { action: "file", id: finding.id });
+		// Someone deleted the issue in Track.
+		world.upstream.track.issues.splice(0);
+
+		const asked = await world.changeFinding(world.owner, { action: "ask-fix", id: finding.id });
+		expect(asked.status).toBe(409);
+		expect(asked.body.error).toBe(
+			"The issue DEMO-1 is not in Track any more, so Guard no longer links to it. File the finding again to make a new one.",
+		);
+		expect(await world.findingTrack(finding.id)).toMatchObject({
+			track_state: null,
+			track_issue_key: null,
+			track_issue_url: null,
+			fix_requested_at: null,
+		});
+		// Nothing filed by itself: a new issue comes only from a press.
+		expect(created(world)).toHaveLength(1);
+		const again = await world.changeFinding(world.owner, { action: "file", id: finding.id });
+		expect(again.status, JSON.stringify(again.body)).toBe(200);
+		expect(created(world)).toHaveLength(2);
+	});
+
 	it("says when Track keeps the label as a proposal", async () => {
 		const finding = await findingOf(world, "GHSA-lodash");
 		await world.changeFinding(world.owner, { action: "file", id: finding.id });
