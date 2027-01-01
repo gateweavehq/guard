@@ -10,6 +10,11 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.20] - 2027-01-01
+
+- Search finds words in any alphabet and order, without regard to accents, in the findings and in the sign-up list. Findings are also found by connection name or a pasted address.
+- `list_findings` takes words to look for. Ctrl K says that it searches open findings only.
+
 ## [0.19.19] - 2027-01-01
 
 An alert or a mail that did not go out is seen by the people who run the server.
