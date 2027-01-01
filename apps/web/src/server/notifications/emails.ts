@@ -316,7 +316,7 @@ export function digestEmail({
 	}
 	if (numbers.traffic) {
 		sections.push({
-			title: "Traffic, the last 7 days",
+			title: "Traffic, the last 7 days (UTC)",
 			lines: [
 				`Stopped by the WAF and bot features: ${numbers.traffic.stopped.toLocaleString("en-US")}`,
 				`Challenged: ${numbers.traffic.challenged.toLocaleString("en-US")}`,

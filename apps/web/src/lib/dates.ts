@@ -15,20 +15,48 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
 
 const relative = new Intl.RelativeTimeFormat(UI_LOCALE, { numeric: "auto" });
 
-/** "3 days ago", "yesterday", "just now". */
-export function formatRelative(time: number, now = Date.now()): string {
+/** The calendar date of `time` in a zone, as the number of days since 1970-01-01. */
+function calendarDay(time: number, timeZone?: string): number {
+	const parts = new Intl.DateTimeFormat(UI_LOCALE, {
+		year: "numeric",
+		month: "numeric",
+		day: "numeric",
+		timeZone,
+	}).formatToParts(time);
+	const part = (type: Intl.DateTimeFormatPartTypes) =>
+		Number(parts.find((one) => one.type === type)?.value);
+	return Date.UTC(part("year"), part("month") - 1, part("day")) / (24 * 60 * 60 * 1000);
+}
+
+/**
+ * "3 days ago", "yesterday", "just now". Days are calendar days in the reader's time zone unless
+ * another one is given, so "tomorrow" is the next date, however many hours away it is.
+ */
+export function formatRelative(time: number, now = Date.now(), timeZone?: string): string {
 	const elapsed = time - now;
 	for (const [unit, size] of UNITS) {
-		if (Math.abs(elapsed) >= size) return relative.format(Math.round(elapsed / size), unit);
+		if (Math.abs(elapsed) < size) continue;
+		const count =
+			unit === "day"
+				? calendarDay(time, timeZone) - calendarDay(now, timeZone)
+				: Math.round(elapsed / size);
+		return relative.format(count, unit);
 	}
 	return "just now";
 }
 
-/** "Oct 27", in the reader's time zone unless another one is given. */
-export function formatShortDate(time: number, timeZone?: string): string {
-	return new Intl.DateTimeFormat(UI_LOCALE, { month: "short", day: "numeric", timeZone }).format(
-		time,
-	);
+/**
+ * "Oct 27", or "Oct 27, 2025" outside the current year, in the reader's time zone unless another one
+ * is given.
+ */
+export function formatShortDate(time: number, timeZone?: string, now = Date.now()): string {
+	const year = new Intl.DateTimeFormat(UI_LOCALE, { year: "numeric", timeZone });
+	return new Intl.DateTimeFormat(UI_LOCALE, {
+		month: "short",
+		day: "numeric",
+		year: year.format(time) === year.format(now) ? undefined : "numeric",
+		timeZone,
+	}).format(time);
 }
 
 const utcDay = new Intl.DateTimeFormat(UI_LOCALE, {

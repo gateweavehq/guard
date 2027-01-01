@@ -290,6 +290,8 @@ describe("digestEmail", () => {
 		expect(email.text).toContain("- New: 3");
 		expect(email.text).toContain("- Resolved: 2");
 		expect(email.text).toContain("12,345");
+		// The week is seven UTC days, which a reader's own days are not.
+		expect(email.text).toContain("Traffic, the last 7 days (UTC)");
 	});
 
 	it("leaves traffic out when none was read", () => {

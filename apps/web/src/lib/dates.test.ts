@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatRelative, formatUtcDay } from "./dates";
+import { formatRelative, formatShortDate, formatUtcDay } from "./dates";
 
 /** Use a German locale west of UTC so a missing time zone moves midnight to the previous day. */
 async function inAGermanBrowser() {
@@ -76,8 +76,31 @@ describe("formatRelative", () => {
 	});
 
 	it("rounds halves up in both directions", () => {
-		expect(formatRelative(now - 36 * hour, now)).toBe(as.format(-1, "day"));
-		expect(formatRelative(now + 36 * hour, now)).toBe(as.format(2, "day"));
+		expect(formatRelative(now - 36 * hour, now, "UTC")).toBe(as.format(-1, "day"));
+		expect(formatRelative(now + 36 * hour, now, "UTC")).toBe(as.format(2, "day"));
+	});
+});
+
+// Each moment is written with its offset, so it reads as the reader's own clock.
+describe.each([
+	["America/Los_Angeles", "-08:00"],
+	["Pacific/Auckland", "+13:00"],
+])("a reader in %s", (zone, offset) => {
+	const at = (local: string) => Date.parse(`${local}${offset}`);
+
+	it("counts days by the calendar, not by blocks of 24 hours", () => {
+		const morning = at("2026-12-18T09:00:00");
+		expect(formatRelative(at("2026-12-19T21:00:00"), morning, zone)).toBe("tomorrow");
+		const evening = at("2026-12-18T21:00:00");
+		expect(formatRelative(at("2026-12-17T09:00:00"), evening, zone)).toBe("yesterday");
+		expect(formatRelative(at("2026-12-20T01:00:00"), evening, zone)).toBe("in 2 days");
+	});
+
+	it("adds the year to a date outside the current one", () => {
+		const now = at("2027-01-01T12:00:00");
+		expect(formatShortDate(at("2027-01-01T00:30:00"), zone, now)).toBe("Jan 1");
+		expect(formatShortDate(at("2026-01-01T12:00:00"), zone, now)).toBe("Jan 1, 2026");
+		expect(formatShortDate(at("2026-12-31T23:30:00"), zone, now)).toBe("Dec 31, 2026");
 	});
 });
 

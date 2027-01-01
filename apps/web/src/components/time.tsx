@@ -47,7 +47,7 @@ export function RelativeTime({ at, words = alone }: Shown) {
 			title={title}
 			suppressHydrationWarning
 		>
-			{words(formatRelative(at))}
+			{words(formatRelative(at, Date.now(), hydrated ? undefined : "UTC"))}
 		</time>
 	);
 }
