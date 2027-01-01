@@ -10,6 +10,10 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.21] - 2027-01-01
+
+- Bump oxlint from 1.99.0 to 1.100.0 in the dependencies group
+
 ## [0.19.20] - 2027-01-01
 
 - Search finds words in any alphabet and order, without regard to accents, in the findings and in the sign-up list. Findings are also found by connection name or a pasted address.
