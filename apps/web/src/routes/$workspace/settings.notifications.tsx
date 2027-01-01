@@ -136,9 +136,13 @@ function Choice({
 			<Switch
 				id={id}
 				checked={on}
-				disabled={pending}
+				// Not `disabled`: that would drop the focus while the change is saved.
+				aria-disabled={pending || undefined}
 				aria-describedby={`${id}-hint`}
-				onCheckedChange={(next) => void change(next)}
+				className="aria-disabled:opacity-50"
+				onCheckedChange={(next) => {
+					if (!pending) void change(next);
+				}}
 			/>
 		</div>
 	);

@@ -6,6 +6,7 @@ import { Checkbox } from "#/components/ui/checkbox";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { authClient } from "#/lib/auth-client";
+import { fieldError } from "#/lib/field-error";
 import { formText } from "#/lib/form";
 import { formatNumber } from "#/lib/numbers";
 import { MAX_NOTE_LENGTH } from "#/lib/sign-up-allow";
@@ -339,6 +340,7 @@ function AllowList({
 					<Label htmlFor="allow-entry">{TEXT.entryLabel}</Label>
 					<Input
 						id="allow-entry"
+						{...fieldError(error, "allow-error")}
 						name="entry"
 						autoComplete="off"
 						autoCapitalize="none"
@@ -364,7 +366,7 @@ function AllowList({
 				</LiveButton>
 			</form>
 			{error && (
-				<p role="alert" className="text-sm text-destructive">
+				<p id="allow-error" role="alert" className="text-sm text-destructive">
 					{error}
 				</p>
 			)}

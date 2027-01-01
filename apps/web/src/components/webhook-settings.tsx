@@ -1,8 +1,8 @@
 import { useRouter } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
+import { LiveButton } from "#/components/live-button";
 import { DateTime } from "#/components/time";
-import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { ConfirmDialog } from "#/components/workspace/confirm-dialog";
@@ -84,19 +84,19 @@ export function WebhookSettings({ view }: { view: WebhookView }) {
 					)}
 					{view.givenUp > 0 && <p className="text-sm">{TEXT.givenUp(view.givenUp)}</p>}
 					<div className="flex flex-wrap gap-2">
-						<Button
+						<LiveButton
 							variant="outline"
 							disabled={pending}
 							onClick={() => void run({ action: "test" }, TEXT.tested)}
 						>
 							{TEXT.test}
-						</Button>
-						<Button variant="outline" disabled={pending} onClick={() => setAsking("rotate")}>
+						</LiveButton>
+						<LiveButton variant="outline" disabled={pending} onClick={() => setAsking("rotate")}>
 							{TEXT.rotate}
-						</Button>
-						<Button variant="outline" disabled={pending} onClick={() => setAsking("remove")}>
+						</LiveButton>
+						<LiveButton variant="outline" disabled={pending} onClick={() => setAsking("remove")}>
 							{TEXT.remove}
-						</Button>
+						</LiveButton>
 					</div>
 				</div>
 			) : (
@@ -112,9 +112,9 @@ export function WebhookSettings({ view }: { view: WebhookView }) {
 							value={url}
 							onChange={(event) => setUrl(event.target.value)}
 						/>
-						<Button type="submit" disabled={pending}>
+						<LiveButton type="submit" disabled={pending}>
 							{TEXT.add}
-						</Button>
+						</LiveButton>
 					</div>
 				</form>
 			)}

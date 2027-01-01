@@ -6,6 +6,7 @@ import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { authClient } from "#/lib/auth-client";
+import { fieldError } from "#/lib/field-error";
 import { formText } from "#/lib/form";
 import { getAccount } from "#/lib/session";
 import { useDocumentTitle } from "#/lib/title";
@@ -132,6 +133,7 @@ function ChangeName({ name }: { name: string }) {
 					<Label htmlFor="account-name">Your name</Label>
 					<Input
 						id="account-name"
+						{...fieldError(error, "name-error", { invalid: true })}
 						name="name"
 						value={value}
 						onChange={(event) => {
@@ -146,7 +148,7 @@ function ChangeName({ name }: { name: string }) {
 					<p className="text-sm text-muted-foreground">Everyone in your workspaces sees it.</p>
 				</div>
 				{error && (
-					<p role="alert" className="text-sm text-destructive">
+					<p id="name-error" role="alert" className="text-sm text-destructive">
 						{error}
 					</p>
 				)}
@@ -227,6 +229,7 @@ function ChangePassword({ email, hasPassword }: { email: string; hasPassword: bo
 						<Label htmlFor="current-password">Current password</Label>
 						<Input
 							id="current-password"
+							{...fieldError(error, "password-error")}
 							name="current-password"
 							type="password"
 							autoComplete="current-password"
@@ -237,6 +240,7 @@ function ChangePassword({ email, hasPassword }: { email: string; hasPassword: bo
 						<Label htmlFor="new-password">New password</Label>
 						<Input
 							id="new-password"
+							{...fieldError(error, "password-error")}
 							name="new-password"
 							type="password"
 							autoComplete="new-password"
@@ -248,6 +252,7 @@ function ChangePassword({ email, hasPassword }: { email: string; hasPassword: bo
 						<Label htmlFor="new-password-again">New password again</Label>
 						<Input
 							id="new-password-again"
+							{...fieldError(error, "password-error")}
 							name="new-password-again"
 							type="password"
 							autoComplete="new-password"
@@ -257,7 +262,7 @@ function ChangePassword({ email, hasPassword }: { email: string; hasPassword: bo
 					</div>
 					<p className="text-sm text-muted-foreground">This signs you out on your other devices.</p>
 					{error && (
-						<p role="alert" className="text-sm text-destructive">
+						<p id="password-error" role="alert" className="text-sm text-destructive">
 							{error}
 						</p>
 					)}
@@ -429,6 +434,7 @@ function DeleteAccount({
 								<Label htmlFor="delete-password">Your password</Label>
 								<Input
 									id="delete-password"
+									{...fieldError(error, "delete-account-error")}
 									name="password"
 									type="password"
 									autoComplete="current-password"
@@ -439,11 +445,18 @@ function DeleteAccount({
 					) : (
 						<div className="space-y-2">
 							<Label htmlFor="delete-address">Type your email address to confirm</Label>
-							<Input id="delete-address" name="address" type="email" autoComplete="off" required />
+							<Input
+								id="delete-address"
+								{...fieldError(error, "delete-account-error")}
+								name="address"
+								type="email"
+								autoComplete="off"
+								required
+							/>
 						</div>
 					)}
 					{error && (
-						<p role="alert" className="text-sm text-destructive">
+						<p id="delete-account-error" role="alert" className="text-sm text-destructive">
 							{error}
 						</p>
 					)}

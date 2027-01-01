@@ -18,6 +18,7 @@ import {
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { isAdminRole, useMyRole, useWorkspace } from "#/components/workspace/context";
+import { useFocusReturn } from "#/components/workspace/focus-return";
 import { Notice } from "#/components/workspace/notice";
 import {
 	changeFindings,
@@ -35,6 +36,7 @@ import {
 	SOURCES,
 	STATUSES,
 } from "#/lib/connections";
+import { fieldError } from "#/lib/field-error";
 import { FINDINGS_SEEN_EVENT, isNewSince } from "#/lib/new-findings";
 import { notChecked } from "#/lib/not-checked";
 import { formatNumber } from "#/lib/numbers";
@@ -643,7 +645,7 @@ function Filter({
 				id={id}
 				value={value}
 				onChange={(event) => onChange(event.target.value)}
-				className="flex h-9 rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+				className="flex h-9 rounded-md border border-input bg-background px-3 py-1 text-base shadow-sm md:text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 			>
 				{anyLabel !== null && <option value="">{anyLabel}</option>}
 				{options.map(([optionValue, optionLabel]) => (
@@ -857,6 +859,7 @@ function DismissDialog({ finding, onClose }: { finding: FindingView; onClose: ()
 	const router = useRouter();
 	const [reason, setReason] = useState("");
 	const [pending, setPending] = useState(false);
+	const { marker, onCloseAutoFocus } = useFocusReturn();
 	const [error, setError] = useState<string | null>(null);
 
 	async function submit(event: FormEvent) {
@@ -875,43 +878,47 @@ function DismissDialog({ finding, onClose }: { finding: FindingView; onClose: ()
 	}
 
 	return (
-		<Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
-			<DialogContent className="max-w-md">
-				<form onSubmit={submit} className="space-y-4">
-					<DialogHeader>
-						<DialogTitle>{TEXT.dismissTitle}</DialogTitle>
-						<DialogDescription>{TEXT.dismissBody}</DialogDescription>
-					</DialogHeader>
-					<p className="wrap-anywhere text-sm font-medium">{finding.title}</p>
-					<div className="space-y-1.5">
-						<Label htmlFor="dismiss-reason">{TEXT.reasonLabel}</Label>
-						<Input
-							id="dismiss-reason"
-							value={reason}
-							onChange={(event) => setReason(event.target.value)}
-							maxLength={MAX_DISMISS_REASON}
-							required
-							autoComplete="off"
-						/>
-						<p className="text-xs text-muted-foreground">
-							{TEXT.reasonHint(formatNumber(MAX_DISMISS_REASON))}
-						</p>
-					</div>
-					{error && (
-						<p role="alert" className="text-sm text-destructive">
-							{error}
-						</p>
-					)}
-					<DialogFooter className="gap-2">
-						<Button type="button" variant="outline" onClick={onClose} disabled={pending}>
-							{TEXT.cancel}
-						</Button>
-						<LiveButton type="submit" disabled={pending}>
-							{TEXT.dismiss}
-						</LiveButton>
-					</DialogFooter>
-				</form>
-			</DialogContent>
-		</Dialog>
+		<>
+			{marker}
+			<Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
+				<DialogContent className="max-w-md" onCloseAutoFocus={onCloseAutoFocus}>
+					<form onSubmit={submit} className="space-y-4">
+						<DialogHeader>
+							<DialogTitle>{TEXT.dismissTitle}</DialogTitle>
+							<DialogDescription>{TEXT.dismissBody}</DialogDescription>
+						</DialogHeader>
+						<p className="wrap-anywhere text-sm font-medium">{finding.title}</p>
+						<div className="space-y-1.5">
+							<Label htmlFor="dismiss-reason">{TEXT.reasonLabel}</Label>
+							<Input
+								id="dismiss-reason"
+								{...fieldError(error, "dismiss-error", { invalid: true })}
+								value={reason}
+								onChange={(event) => setReason(event.target.value)}
+								maxLength={MAX_DISMISS_REASON}
+								required
+								autoComplete="off"
+							/>
+							<p className="text-xs text-muted-foreground">
+								{TEXT.reasonHint(formatNumber(MAX_DISMISS_REASON))}
+							</p>
+						</div>
+						{error && (
+							<p id="dismiss-error" role="alert" className="text-sm text-destructive">
+								{error}
+							</p>
+						)}
+						<DialogFooter className="gap-2">
+							<LiveButton type="button" variant="outline" onClick={onClose} disabled={pending}>
+								{TEXT.cancel}
+							</LiveButton>
+							<LiveButton type="submit" disabled={pending}>
+								{TEXT.dismiss}
+							</LiveButton>
+						</DialogFooter>
+					</form>
+				</DialogContent>
+			</Dialog>
+		</>
 	);
 }

@@ -12,6 +12,7 @@ vi.mock("@tanstack/react-router", () => ({
 		useLoaderData: () => ({ view, webhook: null }),
 	}),
 	notFound: vi.fn(),
+	useHydrated: () => true,
 }));
 vi.mock("#/components/workspace/context", () => ({
 	useWorkspace: () => ({ name: "Acme", slug: "acme" }),

@@ -2,6 +2,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { LegalLinks } from "#/components/legal-links";
+import { LiveButton } from "#/components/live-button";
 import { RelativeTime } from "#/components/time";
 import { Button } from "#/components/ui/button";
 import { VerifyEmailButton } from "#/components/verify-email";
@@ -167,9 +168,9 @@ function ValidInvitation({
 					You are signed in as <span className="font-medium">{viewer.email}</span>. Sign in with{" "}
 					{invitation.email} to accept.
 				</p>
-				<Button className="w-full" onClick={switchAccount} disabled={pending}>
+				<LiveButton className="w-full" onClick={switchAccount} disabled={pending}>
 					Switch account
-				</Button>
+				</LiveButton>
 			</InvitationCard>
 		);
 	}
@@ -193,12 +194,12 @@ function ValidInvitation({
 			{intro}
 			{handoffWarning}
 			<div className="space-y-2">
-				<Button className="w-full" onClick={accept} disabled={pending}>
+				<LiveButton className="w-full" onClick={accept} disabled={pending}>
 					Join {invitation.workspaceName}
-				</Button>
-				<Button variant="ghost" className="w-full" onClick={decline} disabled={pending}>
+				</LiveButton>
+				<LiveButton variant="ghost" className="w-full" onClick={decline} disabled={pending}>
 					Decline
-				</Button>
+				</LiveButton>
 			</div>
 		</InvitationCard>
 	);

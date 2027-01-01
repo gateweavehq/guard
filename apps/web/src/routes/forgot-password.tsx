@@ -6,6 +6,7 @@ import { LiveButton } from "#/components/live-button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { authClient } from "#/lib/auth-client";
+import { fieldError } from "#/lib/field-error";
 import { formText } from "#/lib/form";
 import { optionalOrDropped } from "#/lib/search-schema";
 import { getAuthOptions } from "#/lib/session";
@@ -78,6 +79,7 @@ function ForgotPasswordPage() {
 					<Label htmlFor="email">Email</Label>
 					<Input
 						id="email"
+						{...fieldError(error, "forgot-error", { invalid: true })}
 						name="email"
 						type="email"
 						autoComplete="email"
@@ -87,7 +89,7 @@ function ForgotPasswordPage() {
 					/>
 				</div>
 				{error && (
-					<p role="alert" className="text-sm text-destructive">
+					<p id="forgot-error" role="alert" className="text-sm text-destructive">
 						{error}
 					</p>
 				)}

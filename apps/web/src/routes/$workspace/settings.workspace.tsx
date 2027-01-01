@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
+import { LiveButton } from "#/components/live-button";
 import { Button } from "#/components/ui/button";
 import {
 	Dialog,
@@ -13,7 +14,9 @@ import {
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { useMyRole, useWorkspace } from "#/components/workspace/context";
+import { useFocusReturn } from "#/components/workspace/focus-return";
 import { authClient } from "#/lib/auth-client";
+import { fieldError } from "#/lib/field-error";
 
 export const Route = createFileRoute("/$workspace/settings/workspace")({
 	head: () => ({ meta: [{ title: "Workspace · Gateweave Guard" }] }),
@@ -70,6 +73,7 @@ function DeleteDialog({ id, name, onClose }: { id: string; name: string; onClose
 	const navigate = useNavigate();
 	const [typed, setTyped] = useState("");
 	const [pending, setPending] = useState(false);
+	const { marker, onCloseAutoFocus } = useFocusReturn();
 	const [error, setError] = useState<string | null>(null);
 
 	async function onSubmit(event: FormEvent) {
@@ -88,42 +92,46 @@ function DeleteDialog({ id, name, onClose }: { id: string; name: string; onClose
 	}
 
 	return (
-		<Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
-			<DialogContent className="max-w-md">
-				<form onSubmit={onSubmit} className="space-y-4">
-					<DialogHeader>
-						<DialogTitle>Delete {name}?</DialogTitle>
-						<DialogDescription>
-							This cannot be undone. Type the workspace's name to delete it with everything in it.
-						</DialogDescription>
-					</DialogHeader>
-					<div className="space-y-2">
-						<Label htmlFor="delete-name">Workspace name</Label>
-						<Input
-							id="delete-name"
-							autoComplete="off"
-							spellCheck={false}
-							value={typed}
-							onChange={(event) => setTyped(event.target.value)}
-							placeholder={name}
-							autoFocus
-						/>
-					</div>
-					{error && (
-						<p role="alert" className="text-sm text-destructive">
-							{error}
-						</p>
-					)}
-					<DialogFooter className="gap-2">
-						<Button type="button" variant="outline" onClick={onClose} disabled={pending}>
-							Cancel
-						</Button>
-						<Button type="submit" variant="destructive" disabled={pending || typed !== name}>
-							{pending ? "Deleting…" : "Delete workspace"}
-						</Button>
-					</DialogFooter>
-				</form>
-			</DialogContent>
-		</Dialog>
+		<>
+			{marker}
+			<Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
+				<DialogContent className="max-w-md" onCloseAutoFocus={onCloseAutoFocus}>
+					<form onSubmit={onSubmit} className="space-y-4">
+						<DialogHeader>
+							<DialogTitle>Delete {name}?</DialogTitle>
+							<DialogDescription>
+								This cannot be undone. Type the workspace's name to delete it with everything in it.
+							</DialogDescription>
+						</DialogHeader>
+						<div className="space-y-2">
+							<Label htmlFor="delete-name">Workspace name</Label>
+							<Input
+								id="delete-name"
+								{...fieldError(error, "delete-error")}
+								autoComplete="off"
+								spellCheck={false}
+								value={typed}
+								onChange={(event) => setTyped(event.target.value)}
+								placeholder={name}
+								autoFocus
+							/>
+						</div>
+						{error && (
+							<p id="delete-error" role="alert" className="text-sm text-destructive">
+								{error}
+							</p>
+						)}
+						<DialogFooter className="gap-2">
+							<LiveButton type="button" variant="outline" onClick={onClose} disabled={pending}>
+								Cancel
+							</LiveButton>
+							<LiveButton type="submit" variant="destructive" disabled={pending || typed !== name}>
+								{pending ? "Deleting…" : "Delete workspace"}
+							</LiveButton>
+						</DialogFooter>
+					</form>
+				</DialogContent>
+			</Dialog>
+		</>
 	);
 }

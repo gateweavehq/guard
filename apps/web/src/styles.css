@@ -88,3 +88,20 @@
 		font-feature-settings: "cv11", "ss01";
 	}
 }
+
+/* For a person who asked for less motion, things appear and move at once. A dialog still waits for
+   its closing animation to end, so the animations are made too short to see rather than removed. */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	::before,
+	::after {
+		/* biome-ignore lint/complexity/noImportantStyles: it has to win over every rule. */
+		animation-duration: 1ms !important;
+		/* biome-ignore lint/complexity/noImportantStyles: it has to win over every rule. */
+		animation-iteration-count: 1 !important;
+		/* biome-ignore lint/complexity/noImportantStyles: it has to win over every rule. */
+		transition-duration: 1ms !important;
+		/* biome-ignore lint/complexity/noImportantStyles: it has to win over every rule. */
+		scroll-behavior: auto !important;
+	}
+}
