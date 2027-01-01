@@ -10,6 +10,28 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.19] - 2027-01-01
+
+An alert or a mail that did not go out is seen by the people who run the server.
+
+### Fixed
+
+- **An alert that failed before its mail was tried** is told by the next run, and no longer stops the other workspaces'.
+- **`/health/jobs`** has a `mail` entry for sign-in, reset and invitation mail that could not go, and its `scans` entry
+  also fails when connections of one kind get no proper answer or account changes could not be stored.
+- **The weekly summary** names account changes among what could not be read.
+
+### Changed
+
+- **Pages behind a sign-in and pages with a secret address** tell search engines not to list them, and the public pages
+  describe themselves in search results.
+
+All in [#253](https://github.com/gateweavehq/guard/pull/253) and [#254](https://github.com/gateweavehq/guard/pull/254).
+
+### If you run your own
+
+- No database migration and no new setting. An `EMAIL_FROM` that is not an address now fails `notifications` on `/health/jobs`.
+
 ## [0.19.18] - 2027-01-01
 
 Moving through a workspace waits less, and somebody locked out finds whom to ask.
