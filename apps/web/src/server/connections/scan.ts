@@ -1,5 +1,6 @@
 import {
 	type FetchOptions,
+	type Insight,
 	listInsights,
 	parseRepositoryName,
 	scanRepository,
@@ -53,7 +54,7 @@ export interface ScanDeps {
 	settings: ScanSettings;
 }
 
-export type ScanOutcome = "ok" | UpstreamFailure | "unreadable";
+export type ScanOutcome = "ok" | UpstreamFailure | "unreadable" | typeof ZONES_UNSEEN;
 
 /** What a scan did, as the page that asked for it shows it. */
 export interface ScanResult {
@@ -78,6 +79,13 @@ export type ScanRun =
  * `scan` has it: the row is part of what was not written.
  */
 export const UNRECORDED = "unrecorded";
+
+/**
+ * A scan that worked, where Cloudflare named nothing about the account's zones though findings about
+ * them are open. That is how it answers a token without the zone permission, so those findings stay
+ * open and the connection says so. The row of `scan` has `ok`: what was read was recorded.
+ */
+export const ZONES_UNSEEN = "zones_unseen";
 
 const HOUR = 60 * 60 * 1000;
 /** A connection is scanned this often. */
@@ -149,6 +157,10 @@ interface Seen {
 	partial: boolean;
 	/** Fingerprint prefixes of findings this scan could not judge, which stay as they are. */
 	held: string[];
+	/** Every insight Cloudflare sent, for a Cloudflare connection. */
+	insights?: Insight[];
+	/** Findings about zones are held because no insight named a zone (`ZONES_UNSEEN`). */
+	zonesUnseen?: boolean;
 	/** What the traffic read did, for a Cloudflare connection. */
 	traffic: TrafficRead | null;
 	/** What the protection read did, for a Cloudflare connection. */
@@ -220,6 +232,7 @@ async function read(
 		}
 		return {
 			changes,
+			insights,
 			findings: [...findings, ...tokens.findings, ...dnssec.findings],
 			unjudged: [],
 			partial: false,
@@ -345,7 +358,7 @@ async function scanConnection(
 			seen = await withSiteCheck(
 				db,
 				connection,
-				await read(deps, connection, token, now),
+				await withUnseenZones(db, connection, await read(deps, connection, token, now)),
 				fetchOptions(deps.settings),
 			);
 		}
@@ -448,6 +461,52 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
 	for (let start = 0; start < items.length; start += size)
 		out.push(items.slice(start, start + size));
 	return out;
+}
+
+/** An insight's fingerprint is a digest; Guard's own findings about an account have a prefix. */
+const INSIGHT_FINGERPRINT = /^[0-9a-f]{64}$/;
+
+/**
+ * Holds the open findings about zones when no insight, dismissed and resolved ones included, names
+ * one. Cloudflare sends a token without the zone permission the account's own insights and no error,
+ * which must not pass for every zone being fixed. Once they are dismissed, nothing is held.
+ */
+async function withUnseenZones(db: Database, connection: Claimed, seen: Seen): Promise<Seen> {
+	const { insights, traffic } = seen;
+	if (!insights || insights.some((insight) => insight.zoneTag !== null)) return seen;
+	let names = traffic?.zones?.map((zone) => zone.name) ?? [];
+	const listed = names.length > 0;
+	if (!listed) {
+		// The token may not list them either: then the zones it last saw count.
+		const { results } = await db.$client
+			.prepare("SELECT name FROM traffic_zone WHERE connection_id = ?1")
+			.bind(connection.id)
+			.all<{ name: string }>();
+		names = results.map((row) => row.name);
+	}
+	const inZone = (subject: string) => {
+		const host = subject.toLowerCase().replace(/\.$/, "");
+		return names.some((name) => host === name || host.endsWith(`.${name}`));
+	};
+	if (names.length === 0 || insights.some((insight) => inZone(insight.subject))) return seen;
+	const { results: open } = await db.$client
+		.prepare(
+			`SELECT fingerprint, subject FROM finding WHERE connection_id = ?1 AND source = 'cloudflare'
+				AND resolved_at IS NULL AND dismissed_at IS NULL`,
+		)
+		.bind(connection.id)
+		.all<{ fingerprint: string; subject: string }>();
+	const held = open
+		.filter((row) => INSIGHT_FINGERPRINT.test(row.fingerprint) && inZone(row.subject))
+		.map((row) => row.fingerprint);
+	if (held.length === 0) return seen;
+	return {
+		...seen,
+		held: [...seen.held, ...held],
+		zonesUnseen: true,
+		// Storing an empty list would forget the zones, and the next scan would close the findings.
+		traffic: traffic && !listed ? { ...traffic, statements: [] } : traffic,
+	};
 }
 
 /**
@@ -760,7 +819,7 @@ async function apply(
 		).map((ids) => resolve.bind(finished, connection.id, JSON.stringify(ids))),
 		db.$client
 			.prepare(
-				`UPDATE connection SET last_scan_at = ?1, last_scan_outcome = 'ok', next_scan_at = ?2,
+				`UPDATE connection SET last_scan_at = ?1, last_scan_outcome = ?8, next_scan_at = ?2,
 					scan_started_at = NULL, traffic_outcome = ?3, tokens_outcome = ?4,
 					dnssec_outcome = ?5, lockfiles_outcome = ?7 WHERE id = ?6`,
 			)
@@ -778,10 +837,11 @@ async function apply(
 				seen.dnssecOutcome ?? null,
 				connection.id,
 				seen.lockfilesOutcome ?? null,
+				seen.zonesUnseen ? ZONES_UNSEEN : "ok",
 			),
 		...insertScan(db, connection.id, startedAt, result),
 	]);
-	return result;
+	return seen.zonesUnseen ? { ...result, outcome: ZONES_UNSEEN } : result;
 }
 
 /**

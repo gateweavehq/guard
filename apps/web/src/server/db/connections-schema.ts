@@ -69,7 +69,8 @@ export const connection = sqliteTable(
 		lastScanAt: integer("last_scan_at", { mode: "timestamp_ms" }),
 		/**
 		 * `ok`, a failure kind of `UpstreamFailure`, `unreadable` for a token that does not open, or
-		 * `unrecorded` for a scan whose result could not be written (`UNRECORDED` in `scan.ts`).
+		 * `unrecorded` for a scan whose result could not be written (`UNRECORDED` in `scan.ts`), or
+		 * `zones_unseen` for one Cloudflare sent nothing about the zones (`ZONES_UNSEEN` there).
 		 */
 		lastScanOutcome: text("last_scan_outcome"),
 		nextScanAt: integer("next_scan_at", { mode: "timestamp_ms" }).notNull(),

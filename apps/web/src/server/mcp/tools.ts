@@ -109,7 +109,9 @@ const connectionHealthOutput = z.looseObject({
 	lastScanOutcome: z
 		.string()
 		.nullable()
-		.describe("ok, a failure kind, unreadable or unrecorded; null until the first scan finishes."),
+		.describe(
+			"ok, a failure kind, unreadable or unrecorded; zones_unseen when Cloudflare sent nothing about the account's zones, so findings about them stay open and the token may lack Zone › Security Center Insights › Read; null until the first scan finishes.",
+		),
 	nextScanAt: z.string().describe("When Guard next means to scan it, ISO 8601."),
 	trafficOutcome: z
 		.string()
@@ -503,7 +505,9 @@ export function createGuardServer(access: GuardAccess): McpServer {
 				connection: connectionRef,
 				outcome: z
 					.string()
-					.describe("ok, or why the scan could not finish: a failure kind, or unreadable."),
+					.describe(
+						"ok, or why the scan could not finish: a failure kind, or unreadable. zones_unseen: it finished, but Cloudflare sent nothing about the account's zones, so findings about them stay open.",
+					),
 				found: z.number().describe("Open findings after the scan."),
 				added: z.number().describe("New in this scan."),
 				resolved: z.number().describe("Closed by this scan."),

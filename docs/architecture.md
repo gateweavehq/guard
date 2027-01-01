@@ -65,7 +65,10 @@ Findings screens, and the schemas both agree on are in `apps/web/src/lib/connect
   token's own permissions, so a call that needs it is the only proof). The zone permission can't be
   proved this way: a token without it is accepted, and Cloudflare then answers with the account's
   own insights only, leaving out those of its zones (measured on 2026-11-14: 29 of an account's 111
-  active insights, and none of its 4 critical ones). So the form asks for the permissions in words.
+  active insights, and none of its 4 critical ones). So the form asks for the permissions in words,
+  and a scan that is sent no insight about any zone, resolved and dismissed ones included, keeps the
+  open findings about zones: the connection says `zones_unseen`, until a zone is named again or the
+  findings are dismissed.
   The zone permission for Analytics is proved: the check also lists the account's zones and, when
   one is active, asks it a small real GraphQL question (`probeTraffic`), and a refusal there names
   Zone › Analytics › Read. GitHub: `getRepository`, then
@@ -674,7 +677,10 @@ see whether it is set up, and the key's last four characters only owners and adm
 - **One issue per finding.** The finding is claimed in D1 with one conditional update (`track_state`
   `filing`, taking a row that is unclaimed, or whose claim is older than two minutes, and is open)
   before Track is called, and let go if Track fails, by the same claimant's time, so a slow claim
-  that was taken over cannot release the new one. The result is `filed`, with the issue's key and
+  that was taken over cannot release the new one. When Track was asked to make the issue and did not
+  confirm it, the finding keeps the time of that try (`track_filed_at` without a state), and the
+  next click looks for the issue with `search_issues`, by the finding's link and title, before it
+  makes one. The result is `filed`, with the issue's key and
   address (an address on another origin than Track's is replaced by the one Guard builds), or
   `proposed` when Track kept what was asked as a proposal because an admin set the agent to
   propose: the page says "Proposed in Track, waiting for a person" and files nothing again.

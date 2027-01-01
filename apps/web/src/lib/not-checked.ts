@@ -13,9 +13,11 @@ export interface ScanState {
  */
 export function notChecked(state: ScanState): string[] {
 	if (state.lastScanOutcome === null) return ["not scanned yet"];
-	if (state.lastScanOutcome !== "ok") return ["the last scan did not work"];
+	const zonesUnseen = state.lastScanOutcome === "zones_unseen";
+	if (state.lastScanOutcome !== "ok" && !zonesUnseen) return ["the last scan did not work"];
 	return (
 		[
+			["Security Insights of the zones", zonesUnseen ? "zones_unseen" : "ok"],
 			["dependencies", state.lockfilesOutcome],
 			["traffic", state.trafficOutcome],
 			["API tokens", state.tokensOutcome],
