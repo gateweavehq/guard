@@ -49,8 +49,11 @@ export function changeKind(change: AccountChange): ChangeKind | null {
 }
 
 export interface ChangesRead {
-	/** `ok`, or why the log was not read. `forbidden` means the optional permission is missing. */
-	outcome: "ok" | UpstreamFailure;
+	/**
+	 * `ok`, or why the log was not read. `forbidden` means the optional permission is missing,
+	 * `unrecorded` that what was read could not be stored.
+	 */
+	outcome: "ok" | "unrecorded" | UpstreamFailure;
 	/** There is more to read: the next run comes within the hour. */
 	behind: boolean;
 	/** To run in one batch, so that the counts and where the next read starts move together. */
@@ -103,6 +106,9 @@ export async function readConnectionChanges(
 			console.error(`scan: changes ${error instanceof Error ? error.name : "failure"}`);
 		}
 		const outcome = error instanceof UpstreamError ? error.failure : "invalid_response";
+		if (outcome === "invalid_response") {
+			console.error(`scan: changes ${outcome} connection ${connection.id}`);
+		}
 		return {
 			outcome,
 			behind: state?.changes_behind === 1,

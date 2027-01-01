@@ -65,6 +65,31 @@ export async function runJob(
 	}
 }
 
+/** How long a mail that did not go is shown at least, and at most without another try. */
+const MAIL_SHOWN_MS = 60 * 60_000;
+const MAIL_FORGOTTEN_MS = 24 * 60 * 60_000;
+
+/** A mail a person waits for did not go, for a reason that is not the address's own. */
+export async function mailFailed(db: Database, now = Date.now()): Promise<void> {
+	await db.$client
+		.prepare(
+			`INSERT INTO job_run (name, finished_at, ok) VALUES ('mail', ?1, 0)
+			ON CONFLICT (name) DO UPDATE SET finished_at = ?1, ok = 0`,
+		)
+		.bind(now)
+		.run()
+		.catch(() => console.error("mail: heartbeat failed"));
+}
+
+/** A mail went: a failure old enough to have been seen is over. */
+export async function mailWent(db: Database, now = Date.now()): Promise<void> {
+	await db.$client
+		.prepare("UPDATE job_run SET ok = 1 WHERE name = 'mail' AND ok = 0 AND finished_at < ?1")
+		.bind(now - MAIL_SHOWN_MS)
+		.run()
+		.catch(() => console.error("mail: heartbeat failed"));
+}
+
 function answer(ok: boolean, jobs: object[]): Response {
 	return Response.json(
 		{ ok, jobs },
@@ -87,9 +112,22 @@ export async function jobsHealth(db: Database | undefined, now = Date.now()): Pr
 		// A connection whose last scan failed on our side (its token would not open, or the scan
 		// could not be written) keeps scans failed until it scans again (AGT-420). One a customer's
 		// own token or Cloudflare refused does not.
+		// So does a change log that could not be stored or understood: its alerts stop.
 		const ours = await db.$client
-			.prepare("SELECT 1 AS n FROM connection WHERE last_scan_outcome IN (?1, ?2) LIMIT 1")
+			.prepare(
+				`SELECT 1 AS n FROM connection WHERE last_scan_outcome IN (?1, ?2)
+					OR changes_outcome IN ('unrecorded', 'invalid_response') LIMIT 1`,
+			)
 			.bind(OUR_SCAN_FAILURES[0], OUR_SCAN_FAILURES[1])
+			.first();
+		// Too few scans an hour for the job to notice: two or more connections of one kind whose
+		// service last answered badly or not at all, and none of that kind that worked.
+		const down = await db.$client
+			.prepare(
+				`SELECT 1 AS n FROM connection GROUP BY kind
+				HAVING SUM(last_scan_outcome IN ('invalid_response', 'unavailable')) >= 2
+					AND SUM(COALESCE(last_scan_outcome, '') IN ('ok', 'zones_unseen')) = 0 LIMIT 1`,
+			)
 			.first();
 		const known = new Map(results.map((row) => [row.name, row]));
 		const jobs = Object.entries(JOBS).map(([name, interval]) => {
@@ -97,8 +135,16 @@ export async function jobsHealth(db: Database | undefined, now = Date.now()): Pr
 			const ageMinutes = row ? Math.max(0, Math.floor((now - row.finished_at) / 60_000)) : 0;
 			const late =
 				!row || ageMinutes > 2 * interval + GRACE_MINUTES || (name === "scans" && !!overdue);
-			const failed = row?.ok === 0 || (name === "scans" && !!ours);
+			const failed = row?.ok === 0 || (name === "scans" && (!!ours || !!down));
 			return { name, ageMinutes, state: failed ? "failed" : late ? "late" : "ok" };
+		});
+		// Not a scheduled job: never late, and fine while nobody has needed a mail.
+		const mail = known.get("mail");
+		const mailDown = mail?.ok === 0 && now - mail.finished_at < MAIL_FORGOTTEN_MS;
+		jobs.push({
+			name: "mail",
+			ageMinutes: mail ? Math.max(0, Math.floor((now - mail.finished_at) / 60_000)) : 0,
+			state: mailDown ? "failed" : "ok",
 		});
 		return answer(
 			jobs.every((job) => job.state === "ok"),

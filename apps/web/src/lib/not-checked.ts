@@ -5,6 +5,8 @@ export interface ScanState {
 	tokensOutcome: string | null;
 	dnssecOutcome: string | null;
 	lockfilesOutcome: string | null;
+	/** Only where the weekly summary asks: account changes are no findings. */
+	changesOutcome?: string | null;
 }
 
 /**
@@ -22,6 +24,7 @@ export function notChecked(state: ScanState): string[] {
 			["traffic", state.trafficOutcome],
 			["API tokens", state.tokensOutcome],
 			["DNSSEC", state.dnssecOutcome],
+			["account changes", state.changesOutcome ?? null],
 		] as const
 	)
 		.filter(([, outcome]) => outcome !== null && outcome !== "ok")

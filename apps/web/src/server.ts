@@ -9,6 +9,7 @@ import {
 import { SCAN_LEASE_MS, scanDue, scansWent } from "./server/connections/scan";
 import { pruneExpired } from "./server/db/prune";
 import { noticeMailer } from "./server/email";
+import { parseSender } from "./server/email/mailer";
 import { finishAnswer } from "./server/finish-answer";
 import { IDLE, jobsHealth, runJob } from "./server/jobs";
 import { handleMcpRequest, isMcpRequest } from "./server/mcp";
@@ -63,6 +64,8 @@ async function deliver(scheduledTime: number) {
 		originBroken = true;
 		console.error("deliver: BETTER_AUTH_URL is not a URL");
 	}
+	// A sender that is not an address turns email off, which would pass for nothing to send.
+	const senderBroken = !!env.EMAIL && !!env.EMAIL_FROM && !parseSender(env.EMAIL_FROM);
 	const deps = {
 		db,
 		mailer: noticeMailer,
@@ -92,7 +95,7 @@ async function deliver(scheduledTime: number) {
 		if (failed > 0) console.error(`notifications: ${failed} emails were not sent`);
 		// One address the mail service refuses or suppresses is its owner's matter, shown to the
 		// workspace; a failure on our side fails the job (AGT-420).
-		if (originBroken || alerts.ours + digests.ours > 0) return false;
+		if (originBroken || senderBroken || alerts.ours + digests.ours > 0) return false;
 		return alerts.workspaces + digests.workspaces > 0 ? true : IDLE;
 	});
 	// After the emails, so that a slow receiver holds up none of them.
