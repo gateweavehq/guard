@@ -30,6 +30,8 @@ export async function startWorld(
 		beforeClaim?: () => Promise<void>;
 		sourceBatch?: (phase: "before" | "after") => Promise<void>;
 		scheduledClock?: boolean;
+		/** Cap long abort timeouts inside the tested Worker. */
+		timeoutCapMs?: number;
 		ambiguousEmail?: string;
 		settings?: Record<string, string>;
 		isolateSettings?: Record<string, string>[];
@@ -44,6 +46,7 @@ export async function startWorld(
 		beforeClaim: options.beforeClaim,
 		sourceBatch: options.sourceBatch,
 		scheduledClock: options.scheduledClock,
+		timeoutCapMs: options.timeoutCapMs,
 		...(options.ambiguousEmail && { ambiguousEmail: options.ambiguousEmail }),
 		isolates: options.isolates ?? 1,
 		isolateSettings: options.isolateSettings ?? [],

@@ -19,6 +19,7 @@ jobs:
     outputs:
       code: ${{ steps.paths.outputs.code }}
       e2e: ${{ steps.paths.outputs.e2e }}
+      documents: ${{ steps.paths.outputs.documents }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -65,6 +66,11 @@ jobs:
         run: bun run check
       - name: Promise correctness
         run: bun run lint
+      - name: Check documents that tests read
+        if: needs.changes.outputs.code == 'false' && needs.changes.outputs.documents == 'true'
+        run: |
+          bun run --cwd apps/web test --project unit src/server/mcp/docs.test.ts
+          bun run --cwd apps/web test test/reset-without-email.test.ts
       - name: Typecheck
         if: needs.changes.outputs.code != 'false'
         run: bun run typecheck
@@ -76,7 +82,7 @@ jobs:
         run: bun run build
       - name: Report unaffected files
         if: needs.changes.outputs.code == 'false'
-        run: echo "No changed path can affect typecheck, tests or the Worker build."
+        run: echo "No changed path can affect typecheck, the broader test suite or the Worker build."
 
   e2e:
     needs: changes
