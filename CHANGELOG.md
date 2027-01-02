@@ -10,6 +10,10 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.24] - 2027-01-02
+
+- Shorten the Guard check's test step
+
 ## [0.19.23] - 2027-01-02
 
 - Run the packages' tests side by side
