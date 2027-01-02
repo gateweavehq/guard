@@ -10,6 +10,11 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.22] - 2027-01-02
+
+- Let the checks run on Depot when CI_RUNNER says so
+- Load one small browser for the tests and use half of the cores
+
 ## [0.19.21] - 2027-01-01
 
 - Bump oxlint from 1.99.0 to 1.100.0 in the dependencies group
