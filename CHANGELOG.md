@@ -10,6 +10,10 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.25] - 2027-01-02
+
+- Sign-in and account buttons answer when the connection drops
+
 ## [0.19.24] - 2027-01-02
 
 - Shorten the Guard check's test step
