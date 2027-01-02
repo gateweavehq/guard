@@ -109,12 +109,15 @@ export async function startGuard(
 		sourceBatch,
 		scheduledClock = false,
 		ambiguousEmail,
+		timeoutCapMs,
 	}: {
 		isolates?: number;
 		beforeClaim?: () => Promise<void>;
 		sourceBatch?: (phase: "before" | "after") => Promise<void>;
 		/** Set Date.now() to the supplied time while running a scheduled invocation. */
 		scheduledClock?: boolean;
+		/** Cap long abort timeouts inside the tested Worker; production code is untouched. */
+		timeoutCapMs?: number;
 		ambiguousEmail?: string;
 		hosts?: Record<string, (request: Request) => Response | Promise<Response>>;
 		/** What a branch's Preview lacks. */
@@ -168,6 +171,14 @@ export async function startGuard(
 			};
 		`,
 		});
+	}
+	if (timeoutCapMs) {
+		const entryPath = join(serverDir, "index.js");
+		const entry = modules.find((module) => module.path === entryPath);
+		if (!entry) throw new Error("Missing Worker entry");
+		entry.contents = `const abortTimeout = AbortSignal.timeout.bind(AbortSignal);
+		AbortSignal.timeout = ms => abortTimeout(Math.min(ms, ${timeoutCapMs}));
+		${entry.contents ?? readFileSync(entry.path, "utf8")}`;
 	}
 	if (scheduledClock) {
 		modules.unshift({
