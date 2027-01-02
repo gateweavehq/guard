@@ -10,6 +10,10 @@ notes. Publishing a release deploys it.
 
 ## [Unreleased]
 
+## [0.19.23] - 2027-01-02
+
+- Run the packages' tests side by side
+
 ## [0.19.22] - 2027-01-02
 
 - Let the checks run on Depot when CI_RUNNER says so
