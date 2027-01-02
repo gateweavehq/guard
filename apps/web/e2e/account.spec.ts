@@ -218,3 +218,15 @@ test("a verification link that no longer works says so, and offers signing in", 
 	await expect(page).toHaveURL((url) => url.pathname === "/login");
 	expect(new URL(page.url()).searchParams.get("redirect")).toBe("/verify-email");
 });
+
+test("signing in without a connection says so, and the button works again", async ({ page }) => {
+	await page.goto("/login");
+	await waitForHydration(page);
+	await page.route("**/api/auth/sign-in/email", (route) => route.abort("internetdisconnected"));
+	await page.getByLabel("Email").fill("ada@example.test");
+	await page.getByLabel("Password", { exact: true }).fill("a-long-password");
+	const button = page.getByRole("button", { name: "Sign in", exact: true });
+	await button.click();
+	await expect(page.getByText("Guard could not be reached.")).toBeVisible();
+	await expect(button).toBeEnabled();
+});
