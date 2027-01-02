@@ -5,20 +5,26 @@ import { fileURLToPath } from "node:url";
 const CI_CONTROLS = new Set([".github/workflows/ci.yml", "scripts/ci-paths.mjs"]);
 
 /**
- * Folders whose files unit tests compare with the code: the tools table in docs/mcp.md, the reset
- * steps in docs/self-hosting.md and the policy in .github/dependabot.yml. Whole folders, so a test
- * that starts to read another of their files is covered too.
+ * Repository settings unit tests compare with the code, such as the policy in
+ * .github/dependabot.yml. The whole folder, so a test that starts to read another of its files is
+ * covered too. Documents are not here on purpose: like Track, a document-only pull request ends
+ * after the checks that read every file.
  */
 function testsRead(name) {
-	return /(^|\/)docs?\//.test(name) || name.startsWith(".github/");
+	return name.startsWith(".github/") && !/\.(md|mdx)$/.test(name);
+}
+
+/** A document, wherever it sits in the repository. */
+function documentation(name) {
+	return /(^|\/)docs?\//.test(name) || /\.(md|mdx)$/.test(name);
 }
 
 /** Files neither the check nor the browser job reads. */
 function affectsNeitherJob(path) {
 	const name = path.toLowerCase();
 	if (CI_CONTROLS.has(name)) return false;
+	if (documentation(name)) return true;
 	if (testsRead(name)) return false;
-	if (/\.(md|mdx)$/.test(name)) return true;
 	if (name.startsWith(".vscode/") || name.startsWith(".githooks/")) return true;
 	return [
 		".dev.vars.example",
@@ -46,15 +52,17 @@ function affectsCheckOnly(path) {
 /** Which jobs must run for a complete list of changed paths. */
 export function jobsFor(paths) {
 	const changed = [...new Set(paths.map((path) => path.toLowerCase()))];
-	if (!changed.length) return { code: true, e2e: true, complete: false };
+	if (!changed.length) return { code: true, e2e: true, documents: false, complete: false };
 	const effects = changed.map((path) => ({
 		path,
 		code: !affectsNeitherJob(path),
 		e2e: !affectsNeitherJob(path) && !affectsCheckOnly(path),
+		documents: documentation(path),
 	}));
 	return {
 		code: effects.some((effect) => effect.code),
 		e2e: effects.some((effect) => effect.e2e),
+		documents: effects.some((effect) => effect.documents),
 		complete: true,
 	};
 }
@@ -94,7 +102,7 @@ export async function pullRequestPaths(repo, number, token) {
 async function main() {
 	const [repo, number] = process.argv.slice(2);
 	const token = process.env.GH_TOKEN;
-	let jobs = { code: true, e2e: true };
+	let jobs = { code: true, e2e: true, documents: false };
 	try {
 		if (!repo || !number || !token)
 			throw new Error("usage: GH_TOKEN=… node scripts/ci-paths.mjs <owner/repo> <number>");
@@ -107,6 +115,7 @@ async function main() {
 	}
 	console.log(`code=${jobs.code}`);
 	console.log(`e2e=${jobs.e2e}`);
+	console.log(`documents=${jobs.documents}`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
